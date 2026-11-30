@@ -35,6 +35,7 @@ import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields }
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
 import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting } from './tbsAccountsReceivable.js';
+import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
 import { journalEntryBalance } from './tbsJournalBalance.js';
 import { serviceExpenseAccountCode, serviceReimbursementAccountCode } from './tbsServiceExpenseAccount.js';
 import { impactedTransactionReconciliations, impactedJournalReconciliations, impactedAccountReconciliations, uniqueImpactedReconciliations, pendingReviewReconciliations, reconciliationImpactConfirmation } from './tbsReconciliationReview.js';
@@ -1132,7 +1133,7 @@ async function fetchAllRows(table, clientId, orderCol) {
       if (firstErr) {
         setLoadError(firstErr.error.message);
       } else {
-        setTransactionsRaw((t.data || []).map(row => ({ ...row, amount: Number(row.amount), sourceGL: row.source_gl })));
+        setTransactionsRaw((t.data || []).map(row => ({ ...row, amount: Number(row.amount), sourceGL: row.source_gl, creditCustomer: row.credit_customer || '' })));
         setInvoicesRaw((i.data || []).map(row => ({
           ...row,
           syncClientId: row.synced_client_id || '',
@@ -1217,7 +1218,7 @@ async function fetchAllRows(table, clientId, orderCol) {
   const setTransactions = useCallback((updater) => {
     setTransactionsRaw(prev => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      const toDb = arr => arr.map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount, gl: t.gl, status: t.status, source_gl: t.sourceGL || null }));
+      const toDb = arr => arr.map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount, gl: t.gl, status: t.status, source_gl: t.sourceGL || null, credit_customer: t.creditCustomer?.trim() || null }));
       diffSync('transactions', toDb(prev), toDb(next), clientId);
       return next;
     });
@@ -1627,7 +1628,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         {!portalLimited && tab === 'transactions' && (
           <TransactionsView
             transactions={transactions} setTransactions={setTransactions} confirmTransactionImpact={confirmTransactionImpact} confirmBulkTransactionImpact={confirmBulkTransactionImpact} rules={rules} setRules={setRules} glName={glName} accounts={accounts}
-            invoices={invoices} setInvoices={setInvoices} invoiceTotal={invoiceTotal}
+            invoices={invoices} setInvoices={setInvoices} invoiceTotal={invoiceTotal} customers={customers}
             dismissedSuggestions={dismissedSuggestions} setDismissedSuggestions={setDismissedSuggestions}
             journalEntries={journalEntries} reconciliations={reconciliations} setReconciliations={setReconciliations}
             pendingReviewIds={reconcilingVerified} setReconcilingVerified={setReconcilingVerified}
@@ -1666,7 +1667,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         {!portalLimited && tab === 'customers' && (
           <CustomersView
             customers={customers} setCustomers={setCustomers}
-            invoices={invoices} setInvoices={setInvoices}
+            invoices={invoices} setInvoices={setInvoices} transactions={transactions} setTransactions={setTransactions}
             invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal}
             onPrintStatement={setStatementClient}
             clients={clients} isStaff={isStaff} businessName={businessName}
@@ -2054,7 +2055,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   );
 }
 
-function TransactionsView({ transactions, setTransactions, confirmTransactionImpact, confirmBulkTransactionImpact, rules, setRules, glName, accounts, invoices, setInvoices, invoiceTotal, dismissedSuggestions, setDismissedSuggestions, journalEntries, reconciliations, setReconciliations, pendingReviewIds, setReconcilingVerified }) {
+function TransactionsView({ transactions, setTransactions, confirmTransactionImpact, confirmBulkTransactionImpact, rules, setRules, glName, accounts, invoices, setInvoices, invoiceTotal, customers=[], dismissedSuggestions, setDismissedSuggestions, journalEntries, reconciliations, setReconciliations, pendingReviewIds, setReconcilingVerified }) {
   const cardSourceSigns = useMemo(() => inferCreditCardSourceSigns(accounts,transactions,journalEntries,reconciliations),[accounts,transactions,journalEntries,reconciliations]);
   const [form, setForm] = useState({ date: todayStr(), description: '', amount: '', sourceGL: '' });
   const [error, setError] = useState('');
@@ -2066,6 +2067,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   const [splitError, setSplitError] = useState('');
   const [linkingId, setLinkingId] = useState(null);
   const [allocationCustomer, setAllocationCustomer] = useState('');
+  const [allocationDate, setAllocationDate] = useState(todayStr());
   const [invoiceAllocations, setInvoiceAllocations] = useState({});
   const [allocationError, setAllocationError] = useState('');
   const [editingLinkedPaymentTxId, setEditingLinkedPaymentTxId] = useState(null);
@@ -2213,12 +2215,18 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
   function applyBulkCategory() {
     if (bulkGL === null || selected.length === 0) return;
+    if(selected.some(id=>transactions.some(t=>t.id===id&&t.creditCustomer))){
+      alert('Customer-owned deposits cannot be recategorized in bulk. Their unused portion is a customer liability.');return;
+    }
     const status = bulkGL === '' ? 'REVIEW' : 'AUTO';
     setTransactions(prev => prev.map(t => selected.includes(t.id) ? { ...t, gl: bulkGL, status } : t));
     setSelected([]);
     setBulkGL(null);
   }
   function deleteSelected() {
+    if(selected.some(id=>transactions.some(t=>t.id===id&&(t.creditCustomer||transactionAlreadyLinked(t.id))))){
+      alert('Unlink the invoice payments and resolve any customer credit before deleting its original bank deposit.');return;
+    }
     const reconciledSelected = selected.filter(id => reconciledIds.has(id));
     if (reconciledSelected.length > 0) {
       alert(`${reconciledSelected.length} of the selected transactions are part of an approved reconciliation and can't be deleted. Go to Reconciliation, reopen that period, and reset its approval first — then try again.`);
@@ -2290,6 +2298,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
 
   function updateGL(id, gl) {
+    if(transactions.some(t=>t.id===id&&t.creditCustomer)){
+      alert('This deposit belongs to a customer credit. Keep its A/R category and use Allocate Payment to manage the credit.');return;
+    }
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, gl, status: 'AUTO' } : t));
   }
   function updateSourceGL(id, sourceGL) {
@@ -2299,10 +2310,14 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
   function updateDate(id, date) {
     const original = transactions.find(t => t.id === id);
+    if(original?.creditCustomer && getTransactionAllocations(id).some(x=>
+      (x.payment.date||'')<date)){
+      alert('The deposit cannot be dated after an existing invoice credit application.');return;
+    }
     if (!confirmTransactionImpact(original, original && { ...original, date })) return;
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, date } : t));
     const linked = findLinkedPayment(id);
-    if (linked && date) {
+    if (linked && date && !original?.creditCustomer) {
       setInvoices(prev => prev.map(inv => {
         if (inv.id !== linked.inv.id) return inv;
         const payments = (inv.payments || []).map(p => p.id === linked.payment.id ? { ...p, date } : p);
@@ -2314,28 +2329,28 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, description } : t));
   }
   function updateAmount(id, amount) {
-    if (amount === '' || isNaN(Number(amount))) return;
-    const numeric = Number(amount);
-    const original = transactions.find(t => t.id === id);
-    if (!confirmTransactionImpact(original, original && { ...original, amount: numeric })) return;
-    const linked = findLinkedPayment(id);
-    if (linked) {
-      const otherPaid = (linked.inv.payments || []).filter(p => p.id !== linked.payment.id).reduce((s, p) => s + (Number(p.amount) || 0), 0);
-      const maxPayment = Math.max(0, invoiceTotal(linked.inv) - otherPaid);
-      if (numeric <= 0 || numeric > maxPayment + 0.005) {
-        alert(`Linked invoice payment must be greater than zero and cannot exceed ${money(maxPayment)}.`);
-        return;
-      }
-      setInvoices(prev => prev.map(inv => {
-        if (inv.id !== linked.inv.id) return inv;
-        const payments = (inv.payments || []).map(p => p.id === linked.payment.id ? { ...p, amount: Number(numeric.toFixed(2)) } : p);
-        return recalcInvoiceAfterPayments(inv, payments);
-      }));
+    if(amount===''||!Number.isFinite(Number(amount)))return;
+    const numeric=Number(amount);
+    const original=transactions.find(t=>t.id===id);
+    const links=getTransactionAllocations(id);
+    const allocated=links.reduce((sum,x)=>sum+(Number(x.payment.amount)||0),0);
+    if(links.length && (numeric<=0||numeric<allocated-0.005)){
+      alert('This bank deposit must cover the existing invoice applications of '+money(allocated)+'. Adjust the invoice allocations first.');return;
     }
-    setTransactions(prev => prev.map(t => t.id === id ? { ...t, amount: numeric } : t));
+    if(!confirmTransactionImpact(original,original&&{...original,amount:numeric}))return;
+    // The invoice payment amounts belong to invoices, not the bank deposit.
+    // If the corrected bank deposit exceeds allocations, the surplus stays
+    // owned by the same customer instead of overstating an invoice payment.
+    const owners=Array.from(new Set(links.map(x=>x.inv.client).filter(Boolean)));
+    setTransactions(prev=>prev.map(t=>t.id===id?
+      {...t,amount:numeric,
+        creditCustomer:t.creditCustomer||(links.length&&owners.length===1?owners[0]:'')}:t));
   }
   function applyBulkAccount() {
     if (!bulkSourceGL || selected.length === 0) return;
+    if(selected.some(id=>transactions.some(t=>t.id===id&&t.creditCustomer))){
+      alert('Do not reassign the bank account of a customer-owned deposit in a bulk action.');return;
+    }
     if (!confirmBulkTransactionImpact(transactions.filter(t => selected.includes(t.id))
       .map(t => [t, { ...t, sourceGL: bulkSourceGL }]))) return;
     setTransactions(prev => prev.map(t => selected.includes(t.id) ? { ...t, sourceGL: bulkSourceGL } : t));
@@ -2359,6 +2374,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     URL.revokeObjectURL(url);
   }
   function removeRow(id) {
+    if(transactions.some(t=>t.id===id&&t.creditCustomer)){
+      alert('Resolve the customer credit and its invoice applications before deleting this bank deposit.');return;
+    }
     if (reconciledIds.has(id)) {
       alert("This transaction is part of an approved reconciliation and can't be deleted. Go to Reconciliation, reopen that period, and reset its approval first — then try again.");
       return;
@@ -2377,6 +2395,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
 
   function openSplit(t) {
+    if(t.creditCustomer){
+      alert('Customer-owned deposits cannot be split. Apply the credit to invoices or resolve it before changing the deposit.');return;
+    }
     if (transactionAlreadyLinked(t.id)) {
       alert('Remove the invoice payment link before splitting this transaction.');
       return;
@@ -2492,9 +2513,11 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       setLinkedPaymentError('Enter a payment method.');
       return;
     }
-    if (!linkedPaymentDraft.sourceGL) {
-      setLinkedPaymentError('Select the deposit account.');
-      return;
+    if (!linkedPaymentDraft.sourceGL || linkedPaymentDraft.sourceGL !== tx.sourceGL) {
+      setLinkedPaymentError('Change the bank account in Transactions, not in an invoice allocation.');return;
+    }
+    if(linkedPaymentDraft.date < tx.date || linkedPaymentDraft.date < (linked.inv.date||'')){
+      setLinkedPaymentError('Application date cannot precede the bank deposit or invoice.');return;
     }
 
     const otherPaid = (linked.inv.payments || [])
@@ -2507,6 +2530,13 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     }
 
     const roundedAmount = Number(amount.toFixed(2));
+    const otherLinkedAmount=getTransactionAllocations(txId)
+      .filter(x=>x.payment.id!==linked.payment.id)
+      .reduce((sum,x)=>sum+(Number(x.payment.amount)||0),0);
+    if(roundedAmount+otherLinkedAmount>Number(tx.amount)+0.005){
+      setLinkedPaymentError('Invoice applications cannot exceed the original bank deposit of '+money(tx.amount)+'.');
+      return;
+    }
     const updatedPayment = {
       ...linked.payment,
       date: linkedPaymentDraft.date,
@@ -2522,14 +2552,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       return recalcInvoiceAfterPayments(inv, payments);
     }));
 
-    setTransactions(prev => prev.map(t => t.id === txId ? {
-      ...t,
-      date: linkedPaymentDraft.date,
-      amount: roundedAmount,
-      sourceGL: linkedPaymentDraft.sourceGL,
-      gl: matchAccountByName('Accounts Receivable', accounts) || t.gl || '1100',
-      status: 'MATCH',
-    } : t));
+    // Never overwrite the original bank amount/date when editing an invoice application.
 
     setEditingLinkedPaymentTxId(null);
     setLinkedPaymentError('');
@@ -2546,14 +2569,22 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     }));
 
     if (keepTransaction) {
-      setTransactions(prev => prev.map(t => {
-        if (t.id !== transactionId) return t;
-        return {
-          ...t,
-          description: t.description.replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi, '').trim(),
-          gl: '',
-          status: 'REVIEW',
-        };
+      const remainingLinks=getTransactionAllocations(transactionId)
+        .filter(x=>x.payment.id!==linked.payment.id);
+      setTransactions(prev=>prev.map(t=>{
+        if(t.id!==transactionId)return t;
+        const cleanDescription=(t.description||'')
+          .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi,'')
+          .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi,'').trim();
+        if(t.creditCustomer||remainingLinks.length){
+          const nums=Array.from(new Set(remainingLinks.map(x=>x.inv.number)));
+          return {...t,description:nums.length>1
+            ?cleanDescription+' [Allocated to invoices '+nums.join(', ')+']'
+            :nums.length===1?cleanDescription+' [Matched to invoice '+nums[0]+']'
+              :cleanDescription,
+            gl:matchAccountByName('Accounts Receivable',accounts)||'1100',status:'MATCH'};
+        }
+        return {...t,description:cleanDescription,gl:'',status:'REVIEW'};
       }));
     }
     return true;
@@ -2587,11 +2618,15 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     }
 
     const existingLinks = getTransactionAllocations(t.id);
-    const existingClients = Array.from(new Set(existingLinks.map(x => x.inv.client).filter(Boolean)));
+    const existingClients = Array.from(new Set([
+      ...existingLinks.map(x=>x.inv.client).filter(Boolean),
+      t.creditCustomer||'',
+    ].filter(Boolean)));
 
     // Keep one bank deposit within one customer. If part of the deposit is already
     // allocated, automatically lock the remainder to that same customer.
-    setAllocationCustomer(existingClients.length === 1 ? existingClients[0] : '');
+    setAllocationCustomer(existingClients.length===1?existingClients[0]:'');
+    setAllocationDate(t.creditCustomer?todayStr():t.date);
     setInvoiceAllocations({});
     setAllocationError('');
     setLinkingId(t.id);
@@ -2630,102 +2665,77 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     });
 
     setInvoiceAllocations(next);
-    if (remaining > 0.005) {
-      setAllocationError(`Open invoices for this customer are ${money(remaining)} short of the available payment. Enter allocations manually or leave the transaction partially unmatched.`);
-    } else {
-      setAllocationError('');
-    }
+    // Any excess becomes a customer advance, not an allocation error.
+    setAllocationError('');
   }
 
   function confirmAllocation() {
-    const t = transactions.find(x => x.id === linkingId);
-    if (!t) return;
-
-    const available = transactionRemainingToAllocate(t);
-    if (available <= 0.005) {
-      setAllocationError('This transaction is already fully allocated.');
-      return;
+    const t=transactions.find(x=>x.id===linkingId);
+    if(!t)return;
+    const available=transactionRemainingToAllocate(t);
+    if(available<=0.005){setAllocationError('This deposit has no remaining credit.');return;}
+    const customer=allocationCustomer.trim();
+    if(!customer){setAllocationError('Select a customer.');return;}
+    const existingOwners=Array.from(new Set([
+      t.creditCustomer,...getTransactionAllocations(t.id).map(x=>x.inv.client),
+    ].filter(Boolean)));
+    if(existingOwners.some(name=>name!==customer)){
+      setAllocationError('The bank deposit is already assigned to another customer.');return;
     }
-    if (!allocationCustomer) {
-      setAllocationError('Select a customer.');
-      return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(allocationDate)||allocationDate<t.date){
+      setAllocationError('Choose an application date on or after the bank deposit.');return;
     }
-
-    const selected = Object.entries(invoiceAllocations)
-      .map(([invoiceId, raw]) => ({ invoiceId, amount: Number(raw) || 0 }))
-      .filter(x => x.amount > 0.005);
-
-    if (!selected.length) {
-      setAllocationError('Enter an amount to apply to at least one invoice.');
-      return;
+    const selected=Object.entries(invoiceAllocations)
+      .map(([invoiceId,raw])=>({invoiceId,amount:Number(raw)}))
+      .filter(x=>Number.isFinite(x.amount)&&x.amount>0);
+    const amounts=customerAllocationAmounts(available,selected.map(x=>x.amount));
+    if(!amounts.canSave){
+      setAllocationError('Invoice applications cannot exceed the available deposit of '+money(available)+'.');return;
     }
-
-    let totalAllocated = 0;
-    for (const row of selected) {
-      const inv = invoices.find(i => i.id === row.invoiceId);
-      if (!inv || inv.client !== allocationCustomer) {
-        setAllocationError('All allocations must belong to the selected customer.');
-        return;
+    for(const row of selected) {
+      const inv=invoices.find(i=>i.id===row.invoiceId);
+      if(!inv||inv.client!==customer){
+        setAllocationError('Every invoice must belong to the selected customer.');return;
       }
-      const outstanding = Math.max(0, invoiceTotal(inv) - (Number(inv.paid) || 0));
-      if (row.amount > outstanding + 0.005) {
-        setAllocationError(`${inv.number} only has ${money(outstanding)} outstanding.`);
-        return;
+      const outstanding=Math.max(0,Number((invoiceTotal(inv)-(Number(inv.paid)||0)).toFixed(2)));
+      if(row.amount>outstanding+0.005){
+        setAllocationError(inv.number+' only has '+money(outstanding)+' outstanding.');return;
       }
-      totalAllocated += row.amount;
     }
-    totalAllocated = Number(totalAllocated.toFixed(2));
-
-    // For now the allocation must use the full available portion of the bank deposit.
-    // This prevents an unexplained remainder while still allowing already-partially-
-    // allocated transactions to have their remaining amount reassigned.
-    if (Math.abs(totalAllocated - available) > 0.005) {
-      setAllocationError(`Allocate exactly ${money(available)}. Currently allocated: ${money(totalAllocated)}. Remaining: ${money(available - totalAllocated)}.`);
-      return;
-    }
-
-    const arGL = matchAccountByName('Accounts Receivable', accounts) || '1100';
-    const selectedMap = new Map(selected.map(x => [x.invoiceId, Number(x.amount.toFixed(2))]));
-
-    setInvoices(prev => prev.map(inv => {
-      const amount = selectedMap.get(inv.id);
-      if (!amount) return inv;
-
-      const payments = Array.isArray(inv.payments) ? inv.payments : [];
-      const payment = {
-        id: uid(),
-        date: t.date,
-        amount,
-        method: selected.length > 1 ? 'Bank transaction — allocated payment' : 'Bank transaction',
-        sourceGL: t.sourceGL || '',
-        transactionId: t.id,
-        source: selected.length > 1 ? 'bank_allocation' : 'bank_match',
+    const selectedMap=new Map(selected.map(x=>[x.invoiceId,Number(x.amount.toFixed(2))]));
+    const arGL=matchAccountByName('Accounts Receivable',accounts)||'1100';
+    setInvoices(prev=>prev.map(inv=>{
+      const amount=selectedMap.get(inv.id);
+      if(!amount)return inv;
+      const payments=Array.isArray(inv.payments)?inv.payments:[];
+      // The application is distinct from the original bank deposit.
+      const paymentDate=[allocationDate,t.date,inv.date].filter(Boolean).sort().at(-1);
+      const payment={
+        id:uid(),date:paymentDate,amount,
+        method:'Bank deposit / customer credit',
+        sourceGL:t.sourceGL||'',transactionId:t.id,
+        source:'bank_allocation',
       };
-      return recalcInvoiceAfterPayments(inv, [...payments, payment]);
+      return recalcInvoiceAfterPayments(inv,[...payments,payment]);
     }));
-
-    const existingInvoiceNumbers = getTransactionAllocations(t.id).map(x => x.inv.number);
-    const newInvoiceNumbers = selected
-      .map(x => invoices.find(i => i.id === x.invoiceId)?.number)
-      .filter(Boolean);
-    const allInvoiceNumbers = Array.from(new Set([...existingInvoiceNumbers, ...newInvoiceNumbers]));
-
-    setTransactions(prev => prev.map(x => {
-      if (x.id !== t.id) return x;
-      const cleanDescription = (x.description || '')
-        .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi, '')
-        .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi, '')
+    const previousInvoiceNumbers=getTransactionAllocations(t.id).map(x=>x.inv.number);
+    const newInvoiceNumbers=selected.map(x=>invoices.find(i=>i.id===x.invoiceId)?.number).filter(Boolean);
+    const invoiceNumbers=Array.from(new Set([...previousInvoiceNumbers,...newInvoiceNumbers]));
+    setTransactions(prev=>prev.map(x=>{
+      if(x.id!==t.id)return x;
+      const cleanDescription=(x.description||'')
+        .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi,'')
+        .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi,'')
+        .replace(/\s*\[Customer credit for [^\]]+\]\s*/gi,'')
         .trim();
-      return {
-        ...x,
-        gl: arGL,
-        status: 'MATCH',
-        description: allInvoiceNumbers.length > 1
-          ? `${cleanDescription} [Allocated to invoices ${allInvoiceNumbers.join(', ')}]`
-          : `${cleanDescription} [Matched to invoice ${allInvoiceNumbers[0]}]`,
-      };
+      const suffix=invoiceNumbers.length>1
+        ?' [Allocated to invoices '+invoiceNumbers.join(', ')+']'
+        :invoiceNumbers.length===1
+          ?' [Matched to invoice '+invoiceNumbers[0]+']'
+          :' [Customer credit for '+customer+']';
+      return {...x,creditCustomer:customer,gl:arGL,status:'MATCH',
+        description:cleanDescription+suffix};
     }));
-
     setLinkingId(null);
     setAllocationCustomer('');
     setInvoiceAllocations({});
@@ -3024,8 +3034,13 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
                   <button title="Split across multiple accounts" onClick={() => openSplit(t)} style={iconBtn}>Split</button>
                   {Number(t.amount) > 0 && transactionRemainingToAllocate(t) > 0.005 && (
                     <button title="Allocate this bank deposit to one or more open invoices" onClick={() => openLink(t)} style={iconBtn}>
-                      {transactionAlreadyLinked(t.id) ? 'Allocate remainder' : 'Allocate payment'}
+                      {t.creditCustomer?'Apply customer credit':transactionAlreadyLinked(t.id)?'Allocate remainder':'Allocate payment'}
                     </button>
+                  )}
+                  {t.creditCustomer&&transactionRemainingToAllocate(t)>0.005&&(
+                    <span style={{color:'#0F6E56',fontSize:11.5,fontWeight:600,alignSelf:'center'}}>
+                      Credit: {money(transactionRemainingToAllocate(t))} · {t.creditCustomer}
+                    </span>
                   )}
                   {transactionAlreadyLinked(t.id) && (
                     <span style={{ color: '#0F6E56', fontSize: 11.5, fontWeight: 600, alignSelf: 'center' }}>
@@ -3092,16 +3107,18 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
         if (!t) return null;
 
         const existingLinks = getTransactionAllocations(t.id);
-        const existingClients = Array.from(new Set(existingLinks.map(x => x.inv.client).filter(Boolean)));
+        const existingClients = Array.from(new Set([
+      ...existingLinks.map(x=>x.inv.client).filter(Boolean),
+      t.creditCustomer||'',
+    ].filter(Boolean)));
         const customerLocked = existingClients.length === 1;
         const available = transactionRemainingToAllocate(t);
 
-        const customerNames = Array.from(new Set(
-          invoices
-            .filter(i => i.status !== 'Paid')
-            .map(i => i.client)
-            .filter(Boolean)
-        )).sort((a, b) => a.localeCompare(b));
+        const customerNames=Array.from(new Set([
+          ...customers.map(c=>c.name),
+          ...invoices.map(i=>i.client),
+          t.creditCustomer||'',
+        ].filter(Boolean))).sort((a,b)=>a.localeCompare(b));
 
         const customerInvoices = allocationCustomer
           ? invoices
@@ -3114,16 +3131,17 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
               .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.number.localeCompare(b.number, undefined, { numeric: true }))
           : [];
 
-        const allocated = Number(Object.values(invoiceAllocations)
-          .reduce((s, v) => s + (Number(v) || 0), 0)
-          .toFixed(2));
-        const remaining = Number((available - allocated).toFixed(2));
-        const balanced = Math.abs(remaining) <= 0.005 && allocated > 0;
+        const allocationState=customerAllocationAmounts(available,Object.values(invoiceAllocations)
+          .filter(v=>v!==''&&v!==null));
+        const allocated=allocationState.total;
+        const remaining=allocationState.remainder;
+        const canAllocate=allocationState.canSave&&!!allocationCustomer
+          &&allocationDate>=t.date;
 
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }}>
             <Card style={{ width: 680, maxWidth: '96vw', maxHeight: '90vh', overflowY: 'auto' }}>
-              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 4 }}>Allocate bank payment to invoices</div>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 4 }}>Allocate payment / Customer credit</div>
               <div style={{ fontSize: 13, color: '#6B7280', marginBottom: 4 }}>{t.description}</div>
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 12 }}>
                 <span>Bank deposit: <strong>{money(t.amount)}</strong></span>
@@ -3142,7 +3160,15 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
                   <option value="">Select customer</option>
                   {customerNames.map(name => <option key={name} value={name}>{name}</option>)}
                 </select>
-                {customerLocked && <div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>The remaining amount is locked to the same customer as the existing allocation.</div>}
+                {customerLocked && <div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>The deposit and its remaining credit belong to this customer.</div>}
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ fontSize: 12, color: '#6B7280', display: 'block', marginBottom: 3 }}>Invoice application date</label>
+                <input type="date" value={allocationDate} min={t.date}
+                  onChange={e=>{setAllocationDate(e.target.value);setAllocationError('');}} />
+                <div style={{fontSize:11,color:'#6B7280',marginTop:4}}>
+                  For future invoices, the application is dated no earlier than the invoice date; the bank deposit retains its original date and amount.
+                </div>
               </div>
 
               {allocationCustomer && (
@@ -3191,25 +3217,32 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
                   <div style={{ fontWeight: 700 }}>{money(allocated)}</div>
                 </div>
                 <div style={{ background: remaining < -0.005 ? '#FCEBEB' : remaining > 0.005 ? '#FFF8E6' : '#EAF3DE', borderRadius: 6, padding: 8 }}>
-                  <div style={{ fontSize: 11, color: '#6B7280' }}>Remaining</div>
+                  <div style={{ fontSize: 11, color: '#6B7280' }}>Customer credit to retain</div>
                   <div style={{ fontWeight: 700 }}>{money(remaining)}</div>
                 </div>
               </div>
 
-              {allocationError && <div style={{ color: '#B00020', fontSize: 12.5, marginBottom: 10 }}>{allocationError}</div>}
+              {remaining>0.005 && allocationCustomer && (
+                <div role="status" style={{padding:10,borderRadius:6,background:'#EAF3DE',color:'#205B38',fontSize:12.5,marginBottom:10}}>
+                  <strong>{money(remaining)} will remain as customer credit for {allocationCustomer}.</strong>
+                  {' '}You can apply it to a future invoice from this same bank transaction using <strong>Apply customer credit</strong>.
+                  The credit is recorded as a liability, not additional revenue.
+                </div>
+              )}
+              {allocationError && <div role="alert" style={{ color: '#B00020', fontSize: 12.5, marginBottom: 10 }}>{allocationError}</div>}
 
               <div style={{ fontSize: 11.5, color: '#6B7280', marginBottom: 12 }}>
-                One bank transaction is preserved. Each selected invoice receives its own payment allocation linked to the same bank transaction.
+                One bank deposit is preserved. Only the amount applied reduces invoice A/R; the unused amount stays as an advance assigned to this customer.
               </div>
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button onClick={() => { setLinkingId(null); setAllocationCustomer(''); setInvoiceAllocations({}); setAllocationError(''); }} style={iconBtn}>Cancel</button>
                 <button
                   onClick={confirmAllocation}
-                  disabled={!balanced}
-                  style={{ background: balanced ? '#17365D' : '#A9B4C2', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: balanced ? 'pointer' : 'default' }}
+                  disabled={!canAllocate}
+                  style={{ background: canAllocate ? '#17365D' : '#A9B4C2', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: canAllocate ? 'pointer' : 'default' }}
                 >
-                  Allocate payment
+                  {allocated<0.005?'Save customer credit':remaining>0.005?'Allocate & save credit':'Allocate payment'}
                 </button>
               </div>
             </Card>
@@ -5079,8 +5112,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
         return {
           ...t,
           description: cleanDescription,
-          gl: '',
-          status: 'REVIEW',
+          gl: t.creditCustomer ? (matchAccountByName('Accounts Receivable', accounts) || '1100') : '',
+          status: t.creditCustomer ? 'MATCH' : 'REVIEW',
         };
       }));
     }
@@ -5100,9 +5133,28 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     setError('');
   }
   function removeInvoice(inv) {
-    if (!window.confirm(`Delete invoice ${inv.number} for ${inv.client}? This cannot be undone.${inv.paid ? ' It has a payment recorded against it.' : ''}`)) return;
-    setInvoices(prev => prev.filter(i => i.id !== inv.id));
-    setSelectedInvoiceIds(prev => prev.filter(id => id !== inv.id));
+    if (!window.confirm(`Delete invoice ${inv.number} for ${inv.client}? This cannot be undone.${inv.paid ? ' Its invoice payments will be released back to their original bank deposit or customer credit.' : ''}`)) return;
+    const linkedIds=new Set((inv.payments||[]).map(p=>p.transactionId).filter(Boolean));
+    const invoicesAfterDelete=invoices.filter(i=>i.id!==inv.id);
+    setInvoices(prev=>prev.filter(i=>i.id!==inv.id));
+    setSelectedInvoiceIds(prev=>prev.filter(id=>id!==inv.id));
+    if(linkedIds.size){
+      setTransactions(prev=>prev.map(t=>{
+        if(!linkedIds.has(t.id))return t;
+        const remaining=invoicesAfterDelete.filter(i=>(i.payments||[]).some(p=>p.transactionId===t.id));
+        const nums=Array.from(new Set(remaining.map(i=>i.number)));
+        const clean=(t.description||'')
+          .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi,'')
+          .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi,'').trim();
+        if(nums.length||t.creditCustomer)return {
+          ...t,gl:matchAccountByName('Accounts Receivable',accounts)||'1100',
+          status:'MATCH',description:nums.length>1
+            ?clean+' [Allocated to invoices '+nums.join(', ')+']'
+            :nums.length===1?clean+' [Matched to invoice '+nums[0]+']':clean,
+        };
+        return {...t,description:clean,gl:'',status:'REVIEW'};
+      }));
+    }
   }
 
   const [showSettings, setShowSettings] = useState(false);
@@ -5761,7 +5813,7 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
   );
 }
 
-function CustomersView({ customers, setCustomers, invoices, setInvoices, invoiceTotal, invoiceSubtotal, onPrintStatement, clients = [], isStaff = false, businessName = '' }) {
+function CustomersView({ customers, setCustomers, invoices, setInvoices, transactions=[], setTransactions, invoiceTotal, invoiceSubtotal, onPrintStatement, clients = [], isStaff = false, businessName = '' }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [linkedClientId, setLinkedClientId] = useState('');
@@ -5858,6 +5910,9 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
     }
     if (renamed) {
       setInvoices(prev => prev.map(inv => inv.client === c.name ? { ...inv, client: newName } : inv));
+      // Credit ownership follows a customer rename as well.
+      setTransactions(prev=>prev.map(t=>t.creditCustomer===c.name?
+        {...t,creditCustomer:newName}:t));
     }
     setEditingName(null);
   }
@@ -5892,7 +5947,10 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
     return map;
   }, [invoices, invoiceTotal, to]);
 
-  const allNames = Array.from(new Set([...customers.map(c => c.name), ...invoices.map(i => i.client)])).filter(Boolean);
+  const credits=useMemo(()=>customerCreditBalances(transactions,invoices,to),[transactions,invoices,to]);
+  const allNames=Array.from(new Set([
+    ...customers.map(c=>c.name),...invoices.map(i=>i.client),...Object.keys(credits),
+  ])).filter(Boolean);
   const searchedNames = allNames.filter(n => {
     const q = customerSearch.trim().toLowerCase();
     if (!q) return true;
@@ -5902,6 +5960,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
 
   const totalBilledBeforeWithholding = searchedNames.reduce((s, n) => s + (billedBeforeWithholding[n] || 0), 0);
   const totalOpenBalance = searchedNames.reduce((s, n) => s + (balances[n] || 0), 0);
+  const totalCustomerCredit=searchedNames.reduce((s,n)=>s+(credits[n]||0),0);
 
   const [custSort, setCustSort] = useState({ column: null, dir: 'asc' });
   function toggleCustSort(column) {
@@ -5917,9 +5976,10 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
       else if (custSort.column === 'email') cmp = (customers.find(c => c.name === a)?.email || '').localeCompare(customers.find(c => c.name === b)?.email || '');
       else if (custSort.column === 'billed') cmp = (billedBeforeWithholding[a] || 0) - (billedBeforeWithholding[b] || 0);
       else if (custSort.column === 'balance') cmp = (balances[a] || 0) - (balances[b] || 0);
+      else if (custSort.column === 'credits') cmp = (credits[a] || 0) - (credits[b] || 0);
       return custSort.dir === 'asc' ? cmp : -cmp;
     });
-  }, [searchedNames, custSort, customers, billedBeforeWithholding, balances]);
+  }, [searchedNames, custSort, customers, billedBeforeWithholding, balances, credits]);
 
   function openStatement(customerName) {
     onPrintStatement({ name: customerName, from, to });
@@ -5932,7 +5992,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
       <Card style={{ marginBottom: 16 }}>
         <div style={{ fontWeight: 700, marginBottom: 8 }}>Customer period</div>
         <div style={{ fontSize: 12.5, color: '#6B7280', marginBottom: 10 }}>
-          The selected period applies to billed amounts and customer statements. Open A/R is calculated as of the ending date.
+          The selected period applies to billed amounts and customer statements. Open A/R and unapplied customer credits are calculated as of the ending date. To apply a credit later, go to Transactions and choose Apply customer credit on its original deposit.
         </div>
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -6009,6 +6069,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
             {isStaff && businessName === 'Twelve Business Strategies' && <th style={{ padding: '6px 4px' }}>Client Workspace</th>}
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('billed')}>Billed in period {custSort.column === 'billed' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('balance')}>Open A/R as of {to} {custSort.column === 'balance' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
+            <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('credits')}>Customer credit as of {to} {custSort.column === 'credits' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
             <th></th>
           </tr></thead>
           <tbody>
@@ -6038,6 +6099,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
                       )}
                       <td style={{ padding: '6px 4px' }}>{money(billedBeforeWithholding[n] || 0)}</td>
                       <td style={{ padding: '6px 4px' }}>{money(balances[n] || 0)}</td>
+                      <td style={{ padding: '6px 4px' }}>{money(credits[n] || 0)}</td>
                       <td></td>
                     </>
                   ) : (
@@ -6055,6 +6117,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
                       )}
                       <td style={{ padding: '6px 4px' }}>{money(billedBeforeWithholding[n] || 0)}</td>
                       <td style={{ padding: '6px 4px', fontWeight: (balances[n] || 0) > 0 ? 600 : 400 }}>{money(balances[n] || 0)}</td>
+                      <td style={{ padding: '6px 4px', fontWeight: (credits[n]||0)>0?700:400,color:(credits[n]||0)>0?'#0F6E56':'inherit' }}>{money(credits[n]||0)}</td>
                       <td style={{ padding: '6px 4px', display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         <button onClick={() => openStatement(n)} style={iconBtn}>Statement / Email</button>
                         <button onClick={() => startEditEmail({ name: n, email: c?.email, linkedClientId: c?.linkedClientId })} style={iconBtn}>Edit</button>
@@ -6074,6 +6137,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, invoice
                 {isStaff && businessName === 'Twelve Business Strategies' && <td></td>}
                 <td style={{ padding: '6px 4px' }}>{money(totalBilledBeforeWithholding)}</td>
                 <td style={{ padding: '6px 4px' }}>{money(totalOpenBalance)}</td>
+                <td style={{ padding: '6px 4px' }}>{money(totalCustomerCredit)}</td>
                 <td></td>
               </tr>
             </tfoot>
@@ -6423,6 +6487,13 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     return { transactionPostings: txPostings, mirroredCardPayments: matches, cardTransferReviewCandidates: pending };
   }, [transactions, accounts, cardSourceSigns]);
 
+  const creditLiabilityPostings=useMemo(()=>
+    customerCreditLiabilityPostings(transactions,invoices),[transactions,invoices]);
+  const reportAccounts=useMemo(()=>(
+    creditLiabilityPostings.length && !accounts.some(a=>a.code===CUSTOMER_CREDITS_GL)
+      ? [...accounts,CUSTOMER_CREDITS_ACCOUNT] : accounts
+  ),[accounts,creditLiabilityPostings.length]);
+
   const postings = useMemo(() => {
     const list = transactionPostings
       .filter(p => !(p.category && p.gl === tradeReceivableGL && tradeReceivableGL));
@@ -6437,6 +6508,9 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     // Issued invoices debit A/R. Payments credit A/R, including those allocated
     // to several invoices from a SINGLE bank deposit. Do not manufacture bank rows.
     list.push(...invoiceReceivableEntries(invoices, invoiceTotal, tradeReceivableGL));
+    // Customer advances are liabilities until applied to invoices. The bank
+    // source entry already contains the full original deposit.
+    list.push(...creditLiabilityPostings);
     journalEntries.forEach(je => {
       je.lines.forEach(l => {
         if (!l.gl) return;
@@ -6448,7 +6522,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       });
     });
     return list;
-  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL]);
+  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL, creditLiabilityPostings]);
 
   function balanceAsOf(gl, asOfDate) {
     return postings.filter(p => p.gl === gl && p.date <= asOfDate).reduce((s, p) => s + p.amount, 0);
@@ -6460,7 +6534,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   const revenueAccts = accounts.filter(a => a.type === 'Revenue');
   const expenseAccts = accounts.filter(a => a.type === 'Expense');
   const assetAccts = accounts.filter(a => a.type === 'Asset');
-  const liabilityAccts = accounts.filter(a => a.type === 'Liability');
+  const liabilityAccts = reportAccounts.filter(a => a.type === 'Liability');
   const equityAccts = accounts.filter(a => a.type === 'Equity');
   const cashAccts = assetAccts.filter(a => /banc|bppr|cash|efectivo|caja/i.test(a.name));
 
@@ -6718,7 +6792,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       return { title: `A/R Aging — as of ${to}`, header: ['Customer', ...buckets, 'Total'], rows };
     }
     if (key === 'trial_balance') {
-      const trialRows = accounts.map(a => {
+      const trialRows = reportAccounts.map(a => {
         const bal = balanceAsOf(a.code, to);
         const isDebitNormal = a.type === 'Asset' || a.type === 'Expense';
         let debit = 0, credit = 0;
@@ -7308,7 +7382,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
         <div style={{ fontWeight: 700, marginBottom: 4 }}>Trial Balance</div>
         <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 10 }}>Every account's balance as of {to}, split into Debit or Credit — the two totals should match.</div>
         {(() => {
-          const trialRows = accounts.map(a => {
+          const trialRows = reportAccounts.map(a => {
             const bal = balanceAsOf(a.code, to);
             const isDebitNormal = a.type === 'Asset' || a.type === 'Expense';
             let debit = 0, credit = 0;

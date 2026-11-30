@@ -70,7 +70,9 @@ export function linkedInvoiceTransactionIds(invoices = []) {
 // credit above. Exclude its A/R category leg, but ALWAYS retain its bank/cash leg.
 export function arBankCategoryPosting(t, arCode, linkedIds) {
   if (!arCode || t.gl !== arCode) return null;
-  if (linkedIds.has(t.id)) return null;
+  // A customer-owned deposit is credited to the advances liability, even
+  // before it is applied to an invoice. Do not also credit trade A/R.
+  if (linkedIds.has(t.id) || String(t.creditCustomer || '').trim()) return null;
   // Bank deposits (positive) credit/reduce receivables; withdrawals debit/increase them.
   return -numeric(t.amount);
 }
