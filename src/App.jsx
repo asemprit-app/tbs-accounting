@@ -2651,94 +2651,72 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
 
   function confirmAllocation() {
-    const t = transactions.find(x => x.id === linkingId);
-    if (!t) return;
-
-    const available = transactionRemainingToAllocate(t);
-    if (available <= 0.005) {
-      setAllocationError('This transaction is already fully allocated.');
-      return;
+    const t=transactions.find(x=>x.id===linkingId);
+    if(!t)return;
+    const available=transactionRemainingToAllocate(t);
+    if(available<=0.005){setAllocationError('This deposit has no remaining credit.');return;}
+    const customer=allocationCustomer.trim();
+    if(!customer){setAllocationError('Select a customer.');return;}
+    const existingOwners=Array.from(new Set([
+      t.creditCustomer,...getTransactionAllocations(t.id).map(x=>x.inv.client),
+    ].filter(Boolean)));
+    if(existingOwners.some(name=>name!==customer)){
+      setAllocationError('The bank deposit is already assigned to another customer.');return;
     }
-    if (!allocationCustomer) {
-      setAllocationError('Select a customer.');
-      return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(allocationDate)||allocationDate<t.date){
+      setAllocationError('Choose an application date on or after the bank deposit.');return;
     }
-
-    const selected = Object.entries(invoiceAllocations)
-      .map(([invoiceId, raw]) => ({ invoiceId, amount: Number(raw) || 0 }))
-      .filter(x => x.amount > 0.005);
-
-    if (!selected.length) {
-      setAllocationError('Enter an amount to apply to at least one invoice.');
-      return;
+    const selected=Object.entries(invoiceAllocations)
+      .map(([invoiceId,raw])=>({invoiceId,amount:Number(raw)}))
+      .filter(x=>Number.isFinite(x.amount)&&x.amount>0);
+    const amounts=customerAllocationAmounts(available,selected.map(x=>x.amount));
+    if(!amounts.canSave){
+      setAllocationError('Invoice applications cannot exceed the available deposit of '+money(available)+'.');return;
     }
-
-    let totalAllocated = 0;
-    for (const row of selected) {
-      const inv = invoices.find(i => i.id === row.invoiceId);
-      if (!inv || inv.client !== allocationCustomer) {
-        setAllocationError('All allocations must belong to the selected customer.');
-        return;
+    for(const row of selected) {
+      const inv=invoices.find(i=>i.id===row.invoiceId);
+      if(!inv||inv.client!==customer){
+        setAllocationError('Every invoice must belong to the selected customer.');return;
       }
-      const outstanding = Math.max(0, invoiceTotal(inv) - (Number(inv.paid) || 0));
-      if (row.amount > outstanding + 0.005) {
-        setAllocationError(`${inv.number} only has ${money(outstanding)} outstanding.`);
-        return;
+      const outstanding=Math.max(0,Number((invoiceTotal(inv)-(Number(inv.paid)||0)).toFixed(2)));
+      if(row.amount>outstanding+0.005){
+        setAllocationError(inv.number+' only has '+money(outstanding)+' outstanding.');return;
       }
-      totalAllocated += row.amount;
     }
-    totalAllocated = Number(totalAllocated.toFixed(2));
-
-    // For now the allocation must use the full available portion of the bank deposit.
-    // This prevents an unexplained remainder while still allowing already-partially-
-    // allocated transactions to have their remaining amount reassigned.
-    if (Math.abs(totalAllocated - available) > 0.005) {
-      setAllocationError(`Allocate exactly ${money(available)}. Currently allocated: ${money(totalAllocated)}. Remaining: ${money(available - totalAllocated)}.`);
-      return;
-    }
-
-    const arGL = matchAccountByName('Accounts Receivable', accounts) || '1100';
-    const selectedMap = new Map(selected.map(x => [x.invoiceId, Number(x.amount.toFixed(2))]));
-
-    setInvoices(prev => prev.map(inv => {
-      const amount = selectedMap.get(inv.id);
-      if (!amount) return inv;
-
-      const payments = Array.isArray(inv.payments) ? inv.payments : [];
-      const payment = {
-        id: uid(),
-        date: t.date,
-        amount,
-        method: selected.length > 1 ? 'Bank transaction — allocated payment' : 'Bank transaction',
-        sourceGL: t.sourceGL || '',
-        transactionId: t.id,
-        source: selected.length > 1 ? 'bank_allocation' : 'bank_match',
+    const selectedMap=new Map(selected.map(x=>[x.invoiceId,Number(x.amount.toFixed(2))]));
+    const arGL=matchAccountByName('Accounts Receivable',accounts)||'1100';
+    setInvoices(prev=>prev.map(inv=>{
+      const amount=selectedMap.get(inv.id);
+      if(!amount)return inv;
+      const payments=Array.isArray(inv.payments)?inv.payments:[];
+      // The application is distinct from the original bank deposit.
+      const paymentDate=[allocationDate,t.date,inv.date].filter(Boolean).sort().at(-1);
+      const payment={
+        id:uid(),date:paymentDate,amount,
+        method:'Bank deposit / customer credit',
+        sourceGL:t.sourceGL||'',transactionId:t.id,
+        source:'bank_allocation',
       };
-      return recalcInvoiceAfterPayments(inv, [...payments, payment]);
+      return recalcInvoiceAfterPayments(inv,[...payments,payment]);
     }));
-
-    const existingInvoiceNumbers = getTransactionAllocations(t.id).map(x => x.inv.number);
-    const newInvoiceNumbers = selected
-      .map(x => invoices.find(i => i.id === x.invoiceId)?.number)
-      .filter(Boolean);
-    const allInvoiceNumbers = Array.from(new Set([...existingInvoiceNumbers, ...newInvoiceNumbers]));
-
-    setTransactions(prev => prev.map(x => {
-      if (x.id !== t.id) return x;
-      const cleanDescription = (x.description || '')
-        .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi, '')
-        .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi, '')
+    const previousInvoiceNumbers=getTransactionAllocations(t.id).map(x=>x.inv.number);
+    const newInvoiceNumbers=selected.map(x=>invoices.find(i=>i.id===x.invoiceId)?.number).filter(Boolean);
+    const invoiceNumbers=Array.from(new Set([...previousInvoiceNumbers,...newInvoiceNumbers]));
+    setTransactions(prev=>prev.map(x=>{
+      if(x.id!==t.id)return x;
+      const cleanDescription=(x.description||'')
+        .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi,'')
+        .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi,'')
+        .replace(/\s*\[Customer credit for [^\]]+\]\s*/gi,'')
         .trim();
-      return {
-        ...x,
-        gl: arGL,
-        status: 'MATCH',
-        description: allInvoiceNumbers.length > 1
-          ? `${cleanDescription} [Allocated to invoices ${allInvoiceNumbers.join(', ')}]`
-          : `${cleanDescription} [Matched to invoice ${allInvoiceNumbers[0]}]`,
-      };
+      const suffix=invoiceNumbers.length>1
+        ?' [Allocated to invoices '+invoiceNumbers.join(', ')+']'
+        :invoiceNumbers.length===1
+          ?' [Matched to invoice '+invoiceNumbers[0]+']'
+          :' [Customer credit for '+customer+']';
+      return {...x,creditCustomer:customer,gl:arGL,status:'MATCH',
+        description:cleanDescription+suffix};
     }));
-
     setLinkingId(null);
     setAllocationCustomer('');
     setInvoiceAllocations({});
