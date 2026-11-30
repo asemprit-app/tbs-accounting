@@ -35,6 +35,7 @@ import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields }
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
 import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting } from './tbsAccountsReceivable.js';
+import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
 import { journalEntryBalance } from './tbsJournalBalance.js';
 import { serviceExpenseAccountCode, serviceReimbursementAccountCode } from './tbsServiceExpenseAccount.js';
 import { impactedTransactionReconciliations, impactedJournalReconciliations, impactedAccountReconciliations, uniqueImpactedReconciliations, pendingReviewReconciliations, reconciliationImpactConfirmation } from './tbsReconciliationReview.js';
@@ -1132,7 +1133,7 @@ async function fetchAllRows(table, clientId, orderCol) {
       if (firstErr) {
         setLoadError(firstErr.error.message);
       } else {
-        setTransactionsRaw((t.data || []).map(row => ({ ...row, amount: Number(row.amount), sourceGL: row.source_gl })));
+        setTransactionsRaw((t.data || []).map(row => ({ ...row, amount: Number(row.amount), sourceGL: row.source_gl, creditCustomer: row.credit_customer || '' })));
         setInvoicesRaw((i.data || []).map(row => ({
           ...row,
           syncClientId: row.synced_client_id || '',
@@ -1217,7 +1218,7 @@ async function fetchAllRows(table, clientId, orderCol) {
   const setTransactions = useCallback((updater) => {
     setTransactionsRaw(prev => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
-      const toDb = arr => arr.map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount, gl: t.gl, status: t.status, source_gl: t.sourceGL || null }));
+      const toDb = arr => arr.map(t => ({ id: t.id, date: t.date, description: t.description, amount: t.amount, gl: t.gl, status: t.status, source_gl: t.sourceGL || null, credit_customer: t.creditCustomer?.trim() || null }));
       diffSync('transactions', toDb(prev), toDb(next), clientId);
       return next;
     });
@@ -1627,7 +1628,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         {!portalLimited && tab === 'transactions' && (
           <TransactionsView
             transactions={transactions} setTransactions={setTransactions} confirmTransactionImpact={confirmTransactionImpact} confirmBulkTransactionImpact={confirmBulkTransactionImpact} rules={rules} setRules={setRules} glName={glName} accounts={accounts}
-            invoices={invoices} setInvoices={setInvoices} invoiceTotal={invoiceTotal}
+            invoices={invoices} setInvoices={setInvoices} invoiceTotal={invoiceTotal} customers={customers}
             dismissedSuggestions={dismissedSuggestions} setDismissedSuggestions={setDismissedSuggestions}
             journalEntries={journalEntries} reconciliations={reconciliations} setReconciliations={setReconciliations}
             pendingReviewIds={reconcilingVerified} setReconcilingVerified={setReconcilingVerified}
@@ -1666,7 +1667,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         {!portalLimited && tab === 'customers' && (
           <CustomersView
             customers={customers} setCustomers={setCustomers}
-            invoices={invoices} setInvoices={setInvoices}
+            invoices={invoices} setInvoices={setInvoices} transactions={transactions} setTransactions={setTransactions}
             invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal}
             onPrintStatement={setStatementClient}
             clients={clients} isStaff={isStaff} businessName={businessName}
@@ -2054,7 +2055,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   );
 }
 
-function TransactionsView({ transactions, setTransactions, confirmTransactionImpact, confirmBulkTransactionImpact, rules, setRules, glName, accounts, invoices, setInvoices, invoiceTotal, dismissedSuggestions, setDismissedSuggestions, journalEntries, reconciliations, setReconciliations, pendingReviewIds, setReconcilingVerified }) {
+function TransactionsView({ transactions, setTransactions, confirmTransactionImpact, confirmBulkTransactionImpact, rules, setRules, glName, accounts, invoices, setInvoices, invoiceTotal, customers=[], dismissedSuggestions, setDismissedSuggestions, journalEntries, reconciliations, setReconciliations, pendingReviewIds, setReconcilingVerified }) {
   const cardSourceSigns = useMemo(() => inferCreditCardSourceSigns(accounts,transactions,journalEntries,reconciliations),[accounts,transactions,journalEntries,reconciliations]);
   const [form, setForm] = useState({ date: todayStr(), description: '', amount: '', sourceGL: '' });
   const [error, setError] = useState('');
@@ -5761,7 +5762,7 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
   );
 }
 
-function CustomersView({ customers, setCustomers, invoices, setInvoices, invoiceTotal, invoiceSubtotal, onPrintStatement, clients = [], isStaff = false, businessName = '' }) {
+function CustomersView({ customers, setCustomers, invoices, setInvoices, transactions=[], setTransactions, invoiceTotal, invoiceSubtotal, onPrintStatement, clients = [], isStaff = false, businessName = '' }) {
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [linkedClientId, setLinkedClientId] = useState('');
@@ -6423,6 +6424,13 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     return { transactionPostings: txPostings, mirroredCardPayments: matches, cardTransferReviewCandidates: pending };
   }, [transactions, accounts, cardSourceSigns]);
 
+  const creditLiabilityPostings=useMemo(()=>
+    customerCreditLiabilityPostings(transactions,invoices),[transactions,invoices]);
+  const reportAccounts=useMemo(()=>(
+    creditLiabilityPostings.length && !accounts.some(a=>a.code===CUSTOMER_CREDITS_GL)
+      ? [...accounts,CUSTOMER_CREDITS_ACCOUNT] : accounts
+  ),[accounts,creditLiabilityPostings.length]);
+
   const postings = useMemo(() => {
     const list = transactionPostings
       .filter(p => !(p.category && p.gl === tradeReceivableGL && tradeReceivableGL));
@@ -6437,6 +6445,9 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     // Issued invoices debit A/R. Payments credit A/R, including those allocated
     // to several invoices from a SINGLE bank deposit. Do not manufacture bank rows.
     list.push(...invoiceReceivableEntries(invoices, invoiceTotal, tradeReceivableGL));
+    // Customer advances are liabilities until applied to invoices. The bank
+    // source entry already contains the full original deposit.
+    list.push(...creditLiabilityPostings);
     journalEntries.forEach(je => {
       je.lines.forEach(l => {
         if (!l.gl) return;
@@ -6448,7 +6459,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       });
     });
     return list;
-  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL]);
+  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL, creditLiabilityPostings]);
 
   function balanceAsOf(gl, asOfDate) {
     return postings.filter(p => p.gl === gl && p.date <= asOfDate).reduce((s, p) => s + p.amount, 0);
@@ -6460,7 +6471,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   const revenueAccts = accounts.filter(a => a.type === 'Revenue');
   const expenseAccts = accounts.filter(a => a.type === 'Expense');
   const assetAccts = accounts.filter(a => a.type === 'Asset');
-  const liabilityAccts = accounts.filter(a => a.type === 'Liability');
+  const liabilityAccts = reportAccounts.filter(a => a.type === 'Liability');
   const equityAccts = accounts.filter(a => a.type === 'Equity');
   const cashAccts = assetAccts.filter(a => /banc|bppr|cash|efectivo|caja/i.test(a.name));
 
@@ -6718,7 +6729,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       return { title: `A/R Aging — as of ${to}`, header: ['Customer', ...buckets, 'Total'], rows };
     }
     if (key === 'trial_balance') {
-      const trialRows = accounts.map(a => {
+      const trialRows = reportAccounts.map(a => {
         const bal = balanceAsOf(a.code, to);
         const isDebitNormal = a.type === 'Asset' || a.type === 'Expense';
         let debit = 0, credit = 0;
@@ -7308,7 +7319,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
         <div style={{ fontWeight: 700, marginBottom: 4 }}>Trial Balance</div>
         <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 10 }}>Every account's balance as of {to}, split into Debit or Credit — the two totals should match.</div>
         {(() => {
-          const trialRows = accounts.map(a => {
+          const trialRows = reportAccounts.map(a => {
             const bal = balanceAsOf(a.code, to);
             const isDebitNormal = a.type === 'Asset' || a.type === 'Expense';
             let debit = 0, credit = 0;
