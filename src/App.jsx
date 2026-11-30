@@ -5112,8 +5112,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
         return {
           ...t,
           description: cleanDescription,
-          gl: '',
-          status: 'REVIEW',
+          gl: t.creditCustomer ? (matchAccountByName('Accounts Receivable', accounts) || '1100') : '',
+          status: t.creditCustomer ? 'MATCH' : 'REVIEW',
         };
       }));
     }
@@ -5133,9 +5133,28 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     setError('');
   }
   function removeInvoice(inv) {
-    if (!window.confirm(`Delete invoice ${inv.number} for ${inv.client}? This cannot be undone.${inv.paid ? ' It has a payment recorded against it.' : ''}`)) return;
-    setInvoices(prev => prev.filter(i => i.id !== inv.id));
-    setSelectedInvoiceIds(prev => prev.filter(id => id !== inv.id));
+    if (!window.confirm(`Delete invoice ${inv.number} for ${inv.client}? This cannot be undone.${inv.paid ? ' Its invoice payments will be released back to their original bank deposit or customer credit.' : ''}`)) return;
+    const linkedIds=new Set((inv.payments||[]).map(p=>p.transactionId).filter(Boolean));
+    const invoicesAfterDelete=invoices.filter(i=>i.id!==inv.id);
+    setInvoices(prev=>prev.filter(i=>i.id!==inv.id));
+    setSelectedInvoiceIds(prev=>prev.filter(id=>id!==inv.id));
+    if(linkedIds.size){
+      setTransactions(prev=>prev.map(t=>{
+        if(!linkedIds.has(t.id))return t;
+        const remaining=invoicesAfterDelete.filter(i=>(i.payments||[]).some(p=>p.transactionId===t.id));
+        const nums=Array.from(new Set(remaining.map(i=>i.number)));
+        const clean=(t.description||'')
+          .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi,'')
+          .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi,'').trim();
+        if(nums.length||t.creditCustomer)return {
+          ...t,gl:matchAccountByName('Accounts Receivable',accounts)||'1100',
+          status:'MATCH',description:nums.length>1
+            ?clean+' [Allocated to invoices '+nums.join(', ')+']'
+            :nums.length===1?clean+' [Matched to invoice '+nums[0]+']':clean,
+        };
+        return {...t,description:clean,gl:'',status:'REVIEW'};
+      }));
+    }
   }
 
   const [showSettings, setShowSettings] = useState(false);
