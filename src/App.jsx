@@ -5872,6 +5872,9 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
     }
     if (renamed) {
       setInvoices(prev => prev.map(inv => inv.client === c.name ? { ...inv, client: newName } : inv));
+      // Credit ownership follows a customer rename as well.
+      setTransactions(prev=>prev.map(t=>t.creditCustomer===c.name?
+        {...t,creditCustomer:newName}:t));
     }
     setEditingName(null);
   }
@@ -5906,7 +5909,10 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
     return map;
   }, [invoices, invoiceTotal, to]);
 
-  const allNames = Array.from(new Set([...customers.map(c => c.name), ...invoices.map(i => i.client)])).filter(Boolean);
+  const credits=useMemo(()=>customerCreditBalances(transactions,invoices,to),[transactions,invoices,to]);
+  const allNames=Array.from(new Set([
+    ...customers.map(c=>c.name),...invoices.map(i=>i.client),...Object.keys(credits),
+  ])).filter(Boolean);
   const searchedNames = allNames.filter(n => {
     const q = customerSearch.trim().toLowerCase();
     if (!q) return true;
@@ -5916,6 +5922,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
 
   const totalBilledBeforeWithholding = searchedNames.reduce((s, n) => s + (billedBeforeWithholding[n] || 0), 0);
   const totalOpenBalance = searchedNames.reduce((s, n) => s + (balances[n] || 0), 0);
+  const totalCustomerCredit=searchedNames.reduce((s,n)=>s+(credits[n]||0),0);
 
   const [custSort, setCustSort] = useState({ column: null, dir: 'asc' });
   function toggleCustSort(column) {
@@ -5931,9 +5938,10 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
       else if (custSort.column === 'email') cmp = (customers.find(c => c.name === a)?.email || '').localeCompare(customers.find(c => c.name === b)?.email || '');
       else if (custSort.column === 'billed') cmp = (billedBeforeWithholding[a] || 0) - (billedBeforeWithholding[b] || 0);
       else if (custSort.column === 'balance') cmp = (balances[a] || 0) - (balances[b] || 0);
+      else if (custSort.column === 'credits') cmp = (credits[a] || 0) - (credits[b] || 0);
       return custSort.dir === 'asc' ? cmp : -cmp;
     });
-  }, [searchedNames, custSort, customers, billedBeforeWithholding, balances]);
+  }, [searchedNames, custSort, customers, billedBeforeWithholding, balances, credits]);
 
   function openStatement(customerName) {
     onPrintStatement({ name: customerName, from, to });
@@ -5946,7 +5954,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
       <Card style={{ marginBottom: 16 }}>
         <div style={{ fontWeight: 700, marginBottom: 8 }}>Customer period</div>
         <div style={{ fontSize: 12.5, color: '#6B7280', marginBottom: 10 }}>
-          The selected period applies to billed amounts and customer statements. Open A/R is calculated as of the ending date.
+          The selected period applies to billed amounts and customer statements. Open A/R and unapplied customer credits are calculated as of the ending date. To apply a credit later, go to Transactions and choose Apply customer credit on its original deposit.
         </div>
 
         <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -6023,6 +6031,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
             {isStaff && businessName === 'Twelve Business Strategies' && <th style={{ padding: '6px 4px' }}>Client Workspace</th>}
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('billed')}>Billed in period {custSort.column === 'billed' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('balance')}>Open A/R as of {to} {custSort.column === 'balance' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
+            <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('credits')}>Customer credit as of {to} {custSort.column === 'credits' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
             <th></th>
           </tr></thead>
           <tbody>
@@ -6052,6 +6061,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
                       )}
                       <td style={{ padding: '6px 4px' }}>{money(billedBeforeWithholding[n] || 0)}</td>
                       <td style={{ padding: '6px 4px' }}>{money(balances[n] || 0)}</td>
+                      <td style={{ padding: '6px 4px' }}>{money(credits[n] || 0)}</td>
                       <td></td>
                     </>
                   ) : (
@@ -6069,6 +6079,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
                       )}
                       <td style={{ padding: '6px 4px' }}>{money(billedBeforeWithholding[n] || 0)}</td>
                       <td style={{ padding: '6px 4px', fontWeight: (balances[n] || 0) > 0 ? 600 : 400 }}>{money(balances[n] || 0)}</td>
+                      <td style={{ padding: '6px 4px', fontWeight: (credits[n]||0)>0?700:400,color:(credits[n]||0)>0?'#0F6E56':'inherit' }}>{money(credits[n]||0)}</td>
                       <td style={{ padding: '6px 4px', display: 'flex', gap: 4, flexWrap: 'wrap' }}>
                         <button onClick={() => openStatement(n)} style={iconBtn}>Statement / Email</button>
                         <button onClick={() => startEditEmail({ name: n, email: c?.email, linkedClientId: c?.linkedClientId })} style={iconBtn}>Edit</button>
@@ -6088,6 +6099,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
                 {isStaff && businessName === 'Twelve Business Strategies' && <td></td>}
                 <td style={{ padding: '6px 4px' }}>{money(totalBilledBeforeWithholding)}</td>
                 <td style={{ padding: '6px 4px' }}>{money(totalOpenBalance)}</td>
+                <td style={{ padding: '6px 4px' }}>{money(totalCustomerCredit)}</td>
                 <td></td>
               </tr>
             </tfoot>
