@@ -2215,12 +2215,18 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
   function applyBulkCategory() {
     if (bulkGL === null || selected.length === 0) return;
+    if(selected.some(id=>transactions.some(t=>t.id===id&&t.creditCustomer))){
+      alert('Customer-owned deposits cannot be recategorized in bulk. Their unused portion is a customer liability.');return;
+    }
     const status = bulkGL === '' ? 'REVIEW' : 'AUTO';
     setTransactions(prev => prev.map(t => selected.includes(t.id) ? { ...t, gl: bulkGL, status } : t));
     setSelected([]);
     setBulkGL(null);
   }
   function deleteSelected() {
+    if(selected.some(id=>transactions.some(t=>t.id===id&&(t.creditCustomer||transactionAlreadyLinked(t.id))))){
+      alert('Unlink the invoice payments and resolve any customer credit before deleting its original bank deposit.');return;
+    }
     const reconciledSelected = selected.filter(id => reconciledIds.has(id));
     if (reconciledSelected.length > 0) {
       alert(`${reconciledSelected.length} of the selected transactions are part of an approved reconciliation and can't be deleted. Go to Reconciliation, reopen that period, and reset its approval first — then try again.`);
@@ -2292,6 +2298,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
 
   function updateGL(id, gl) {
+    if(transactions.some(t=>t.id===id&&t.creditCustomer)){
+      alert('This deposit belongs to a customer credit. Keep its A/R category and use Allocate Payment to manage the credit.');return;
+    }
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, gl, status: 'AUTO' } : t));
   }
   function updateSourceGL(id, sourceGL) {
@@ -2301,10 +2310,14 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
   function updateDate(id, date) {
     const original = transactions.find(t => t.id === id);
+    if(original?.creditCustomer && getTransactionAllocations(id).some(x=>
+      (x.payment.date||'')<date)){
+      alert('The deposit cannot be dated after an existing invoice credit application.');return;
+    }
     if (!confirmTransactionImpact(original, original && { ...original, date })) return;
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, date } : t));
     const linked = findLinkedPayment(id);
-    if (linked && date) {
+    if (linked && date && !original?.creditCustomer) {
       setInvoices(prev => prev.map(inv => {
         if (inv.id !== linked.inv.id) return inv;
         const payments = (inv.payments || []).map(p => p.id === linked.payment.id ? { ...p, date } : p);
@@ -2316,28 +2329,28 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, description } : t));
   }
   function updateAmount(id, amount) {
-    if (amount === '' || isNaN(Number(amount))) return;
-    const numeric = Number(amount);
-    const original = transactions.find(t => t.id === id);
-    if (!confirmTransactionImpact(original, original && { ...original, amount: numeric })) return;
-    const linked = findLinkedPayment(id);
-    if (linked) {
-      const otherPaid = (linked.inv.payments || []).filter(p => p.id !== linked.payment.id).reduce((s, p) => s + (Number(p.amount) || 0), 0);
-      const maxPayment = Math.max(0, invoiceTotal(linked.inv) - otherPaid);
-      if (numeric <= 0 || numeric > maxPayment + 0.005) {
-        alert(`Linked invoice payment must be greater than zero and cannot exceed ${money(maxPayment)}.`);
-        return;
-      }
-      setInvoices(prev => prev.map(inv => {
-        if (inv.id !== linked.inv.id) return inv;
-        const payments = (inv.payments || []).map(p => p.id === linked.payment.id ? { ...p, amount: Number(numeric.toFixed(2)) } : p);
-        return recalcInvoiceAfterPayments(inv, payments);
-      }));
+    if(amount===''||!Number.isFinite(Number(amount)))return;
+    const numeric=Number(amount);
+    const original=transactions.find(t=>t.id===id);
+    const links=getTransactionAllocations(id);
+    const allocated=links.reduce((sum,x)=>sum+(Number(x.payment.amount)||0),0);
+    if(links.length && (numeric<=0||numeric<allocated-0.005)){
+      alert('This bank deposit must cover the existing invoice applications of '+money(allocated)+'. Adjust the invoice allocations first.');return;
     }
-    setTransactions(prev => prev.map(t => t.id === id ? { ...t, amount: numeric } : t));
+    if(!confirmTransactionImpact(original,original&&{...original,amount:numeric}))return;
+    // The invoice payment amounts belong to invoices, not the bank deposit.
+    // If the corrected bank deposit exceeds allocations, the surplus stays
+    // owned by the same customer instead of overstating an invoice payment.
+    const owners=Array.from(new Set(links.map(x=>x.inv.client).filter(Boolean)));
+    setTransactions(prev=>prev.map(t=>t.id===id?
+      {...t,amount:numeric,
+        creditCustomer:t.creditCustomer||(links.length&&owners.length===1?owners[0]:'')}:t));
   }
   function applyBulkAccount() {
     if (!bulkSourceGL || selected.length === 0) return;
+    if(selected.some(id=>transactions.some(t=>t.id===id&&t.creditCustomer))){
+      alert('Do not reassign the bank account of a customer-owned deposit in a bulk action.');return;
+    }
     if (!confirmBulkTransactionImpact(transactions.filter(t => selected.includes(t.id))
       .map(t => [t, { ...t, sourceGL: bulkSourceGL }]))) return;
     setTransactions(prev => prev.map(t => selected.includes(t.id) ? { ...t, sourceGL: bulkSourceGL } : t));
@@ -2361,6 +2374,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     URL.revokeObjectURL(url);
   }
   function removeRow(id) {
+    if(transactions.some(t=>t.id===id&&t.creditCustomer)){
+      alert('Resolve the customer credit and its invoice applications before deleting this bank deposit.');return;
+    }
     if (reconciledIds.has(id)) {
       alert("This transaction is part of an approved reconciliation and can't be deleted. Go to Reconciliation, reopen that period, and reset its approval first — then try again.");
       return;
@@ -2379,6 +2395,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   }
 
   function openSplit(t) {
+    if(t.creditCustomer){
+      alert('Customer-owned deposits cannot be split. Apply the credit to invoices or resolve it before changing the deposit.');return;
+    }
     if (transactionAlreadyLinked(t.id)) {
       alert('Remove the invoice payment link before splitting this transaction.');
       return;
