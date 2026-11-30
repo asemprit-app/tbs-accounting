@@ -2067,6 +2067,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   const [splitError, setSplitError] = useState('');
   const [linkingId, setLinkingId] = useState(null);
   const [allocationCustomer, setAllocationCustomer] = useState('');
+  const [allocationDate, setAllocationDate] = useState(todayStr());
   const [invoiceAllocations, setInvoiceAllocations] = useState({});
   const [allocationError, setAllocationError] = useState('');
   const [editingLinkedPaymentTxId, setEditingLinkedPaymentTxId] = useState(null);
@@ -2493,9 +2494,11 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       setLinkedPaymentError('Enter a payment method.');
       return;
     }
-    if (!linkedPaymentDraft.sourceGL) {
-      setLinkedPaymentError('Select the deposit account.');
-      return;
+    if (!linkedPaymentDraft.sourceGL || linkedPaymentDraft.sourceGL !== tx.sourceGL) {
+      setLinkedPaymentError('Change the bank account in Transactions, not in an invoice allocation.');return;
+    }
+    if(linkedPaymentDraft.date < tx.date || linkedPaymentDraft.date < (linked.inv.date||'')){
+      setLinkedPaymentError('Application date cannot precede the bank deposit or invoice.');return;
     }
 
     const otherPaid = (linked.inv.payments || [])
@@ -2508,6 +2511,13 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     }
 
     const roundedAmount = Number(amount.toFixed(2));
+    const otherLinkedAmount=getTransactionAllocations(txId)
+      .filter(x=>x.payment.id!==linked.payment.id)
+      .reduce((sum,x)=>sum+(Number(x.payment.amount)||0),0);
+    if(roundedAmount+otherLinkedAmount>Number(tx.amount)+0.005){
+      setLinkedPaymentError('Invoice applications cannot exceed the original bank deposit of '+money(tx.amount)+'.');
+      return;
+    }
     const updatedPayment = {
       ...linked.payment,
       date: linkedPaymentDraft.date,
@@ -2523,14 +2533,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       return recalcInvoiceAfterPayments(inv, payments);
     }));
 
-    setTransactions(prev => prev.map(t => t.id === txId ? {
-      ...t,
-      date: linkedPaymentDraft.date,
-      amount: roundedAmount,
-      sourceGL: linkedPaymentDraft.sourceGL,
-      gl: matchAccountByName('Accounts Receivable', accounts) || t.gl || '1100',
-      status: 'MATCH',
-    } : t));
+    // Never overwrite the original bank amount/date when editing an invoice application.
 
     setEditingLinkedPaymentTxId(null);
     setLinkedPaymentError('');
@@ -2547,14 +2550,22 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     }));
 
     if (keepTransaction) {
-      setTransactions(prev => prev.map(t => {
-        if (t.id !== transactionId) return t;
-        return {
-          ...t,
-          description: t.description.replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi, '').trim(),
-          gl: '',
-          status: 'REVIEW',
-        };
+      const remainingLinks=getTransactionAllocations(transactionId)
+        .filter(x=>x.payment.id!==linked.payment.id);
+      setTransactions(prev=>prev.map(t=>{
+        if(t.id!==transactionId)return t;
+        const cleanDescription=(t.description||'')
+          .replace(/\s*\[Matched to invoice [^\]]+\]\s*/gi,'')
+          .replace(/\s*\[Allocated to invoices [^\]]+\]\s*/gi,'').trim();
+        if(t.creditCustomer||remainingLinks.length){
+          const nums=Array.from(new Set(remainingLinks.map(x=>x.inv.number)));
+          return {...t,description:nums.length>1
+            ?cleanDescription+' [Allocated to invoices '+nums.join(', ')+']'
+            :nums.length===1?cleanDescription+' [Matched to invoice '+nums[0]+']'
+              :cleanDescription,
+            gl:matchAccountByName('Accounts Receivable',accounts)||'1100',status:'MATCH'};
+        }
+        return {...t,description:cleanDescription,gl:'',status:'REVIEW'};
       }));
     }
     return true;
@@ -2588,11 +2599,15 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     }
 
     const existingLinks = getTransactionAllocations(t.id);
-    const existingClients = Array.from(new Set(existingLinks.map(x => x.inv.client).filter(Boolean)));
+    const existingClients = Array.from(new Set([
+      ...existingLinks.map(x=>x.inv.client).filter(Boolean),
+      t.creditCustomer||'',
+    ].filter(Boolean)));
 
     // Keep one bank deposit within one customer. If part of the deposit is already
     // allocated, automatically lock the remainder to that same customer.
-    setAllocationCustomer(existingClients.length === 1 ? existingClients[0] : '');
+    setAllocationCustomer(existingClients.length===1?existingClients[0]:'');
+    setAllocationDate(t.creditCustomer?todayStr():t.date);
     setInvoiceAllocations({});
     setAllocationError('');
     setLinkingId(t.id);
@@ -2631,11 +2646,8 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     });
 
     setInvoiceAllocations(next);
-    if (remaining > 0.005) {
-      setAllocationError(`Open invoices for this customer are ${money(remaining)} short of the available payment. Enter allocations manually or leave the transaction partially unmatched.`);
-    } else {
-      setAllocationError('');
-    }
+    // Any excess becomes a customer advance, not an allocation error.
+    setAllocationError('');
   }
 
   function confirmAllocation() {
@@ -3093,7 +3105,10 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
         if (!t) return null;
 
         const existingLinks = getTransactionAllocations(t.id);
-        const existingClients = Array.from(new Set(existingLinks.map(x => x.inv.client).filter(Boolean)));
+        const existingClients = Array.from(new Set([
+      ...existingLinks.map(x=>x.inv.client).filter(Boolean),
+      t.creditCustomer||'',
+    ].filter(Boolean)));
         const customerLocked = existingClients.length === 1;
         const available = transactionRemainingToAllocate(t);
 
