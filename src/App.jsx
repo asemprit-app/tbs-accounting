@@ -3015,8 +3015,13 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
                   <button title="Split across multiple accounts" onClick={() => openSplit(t)} style={iconBtn}>Split</button>
                   {Number(t.amount) > 0 && transactionRemainingToAllocate(t) > 0.005 && (
                     <button title="Allocate this bank deposit to one or more open invoices" onClick={() => openLink(t)} style={iconBtn}>
-                      {transactionAlreadyLinked(t.id) ? 'Allocate remainder' : 'Allocate payment'}
+                      {t.creditCustomer?'Apply customer credit':transactionAlreadyLinked(t.id)?'Allocate remainder':'Allocate payment'}
                     </button>
+                  )}
+                  {t.creditCustomer&&transactionRemainingToAllocate(t)>0.005&&(
+                    <span style={{color:'#0F6E56',fontSize:11.5,fontWeight:600,alignSelf:'center'}}>
+                      Credit: {money(transactionRemainingToAllocate(t))} · {t.creditCustomer}
+                    </span>
                   )}
                   {transactionAlreadyLinked(t.id) && (
                     <span style={{ color: '#0F6E56', fontSize: 11.5, fontWeight: 600, alignSelf: 'center' }}>
@@ -3090,12 +3095,11 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
         const customerLocked = existingClients.length === 1;
         const available = transactionRemainingToAllocate(t);
 
-        const customerNames = Array.from(new Set(
-          invoices
-            .filter(i => i.status !== 'Paid')
-            .map(i => i.client)
-            .filter(Boolean)
-        )).sort((a, b) => a.localeCompare(b));
+        const customerNames=Array.from(new Set([
+          ...customers.map(c=>c.name),
+          ...invoices.map(i=>i.client),
+          t.creditCustomer||'',
+        ].filter(Boolean))).sort((a,b)=>a.localeCompare(b));
 
         const customerInvoices = allocationCustomer
           ? invoices
@@ -3108,16 +3112,17 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
               .sort((a, b) => (a.date || '').localeCompare(b.date || '') || a.number.localeCompare(b.number, undefined, { numeric: true }))
           : [];
 
-        const allocated = Number(Object.values(invoiceAllocations)
-          .reduce((s, v) => s + (Number(v) || 0), 0)
-          .toFixed(2));
-        const remaining = Number((available - allocated).toFixed(2));
-        const balanced = Math.abs(remaining) <= 0.005 && allocated > 0;
+        const allocationState=customerAllocationAmounts(available,Object.values(invoiceAllocations)
+          .filter(v=>v!==''&&v!==null));
+        const allocated=allocationState.total;
+        const remaining=allocationState.remainder;
+        const canAllocate=allocationState.canSave&&!!allocationCustomer
+          &&allocationDate>=t.date;
 
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60, padding: 16 }}>
             <Card style={{ width: 680, maxWidth: '96vw', maxHeight: '90vh', overflowY: 'auto' }}>
-              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 4 }}>Allocate bank payment to invoices</div>
+              <div style={{ fontWeight: 700, fontSize: 16, marginBottom: 4 }}>Allocate payment / Customer credit</div>
               <div style={{ fontSize: 13, color: '#6B7280', marginBottom: 4 }}>{t.description}</div>
               <div style={{ display: 'flex', gap: 18, flexWrap: 'wrap', fontSize: 13, marginBottom: 12 }}>
                 <span>Bank deposit: <strong>{money(t.amount)}</strong></span>
@@ -3136,7 +3141,15 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
                   <option value="">Select customer</option>
                   {customerNames.map(name => <option key={name} value={name}>{name}</option>)}
                 </select>
-                {customerLocked && <div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>The remaining amount is locked to the same customer as the existing allocation.</div>}
+                {customerLocked && <div style={{ fontSize: 11, color: '#6B7280', marginTop: 3 }}>The deposit and its remaining credit belong to this customer.</div>}
+              </div>
+              <div style={{ marginBottom: 12 }}>
+                <label style={{ fontSize: 12, color: '#6B7280', display: 'block', marginBottom: 3 }}>Invoice application date</label>
+                <input type="date" value={allocationDate} min={t.date}
+                  onChange={e=>{setAllocationDate(e.target.value);setAllocationError('');}} />
+                <div style={{fontSize:11,color:'#6B7280',marginTop:4}}>
+                  For future invoices, the application is dated no earlier than the invoice date; the bank deposit retains its original date and amount.
+                </div>
               </div>
 
               {allocationCustomer && (
@@ -3185,25 +3198,32 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
                   <div style={{ fontWeight: 700 }}>{money(allocated)}</div>
                 </div>
                 <div style={{ background: remaining < -0.005 ? '#FCEBEB' : remaining > 0.005 ? '#FFF8E6' : '#EAF3DE', borderRadius: 6, padding: 8 }}>
-                  <div style={{ fontSize: 11, color: '#6B7280' }}>Remaining</div>
+                  <div style={{ fontSize: 11, color: '#6B7280' }}>Customer credit to retain</div>
                   <div style={{ fontWeight: 700 }}>{money(remaining)}</div>
                 </div>
               </div>
 
-              {allocationError && <div style={{ color: '#B00020', fontSize: 12.5, marginBottom: 10 }}>{allocationError}</div>}
+              {remaining>0.005 && allocationCustomer && (
+                <div role="status" style={{padding:10,borderRadius:6,background:'#EAF3DE',color:'#205B38',fontSize:12.5,marginBottom:10}}>
+                  <strong>{money(remaining)} will remain as customer credit for {allocationCustomer}.</strong>
+                  {' '}You can apply it to a future invoice from this same bank transaction using <strong>Apply customer credit</strong>.
+                  The credit is recorded as a liability, not additional revenue.
+                </div>
+              )}
+              {allocationError && <div role="alert" style={{ color: '#B00020', fontSize: 12.5, marginBottom: 10 }}>{allocationError}</div>}
 
               <div style={{ fontSize: 11.5, color: '#6B7280', marginBottom: 12 }}>
-                One bank transaction is preserved. Each selected invoice receives its own payment allocation linked to the same bank transaction.
+                One bank deposit is preserved. Only the amount applied reduces invoice A/R; the unused amount stays as an advance assigned to this customer.
               </div>
 
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
                 <button onClick={() => { setLinkingId(null); setAllocationCustomer(''); setInvoiceAllocations({}); setAllocationError(''); }} style={iconBtn}>Cancel</button>
                 <button
                   onClick={confirmAllocation}
-                  disabled={!balanced}
-                  style={{ background: balanced ? '#17365D' : '#A9B4C2', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: balanced ? 'pointer' : 'default' }}
+                  disabled={!canAllocate}
+                  style={{ background: canAllocate ? '#17365D' : '#A9B4C2', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: canAllocate ? 'pointer' : 'default' }}
                 >
-                  Allocate payment
+                  {allocated<0.005?'Save customer credit':remaining>0.005?'Allocate & save credit':'Allocate payment'}
                 </button>
               </div>
             </Card>
