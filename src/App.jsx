@@ -1459,6 +1459,7 @@ async function fetchAllRows(table, clientId, orderCol) {
       const acct = accounts.find(a => a.code === t.gl);
       if (!acct) return { revenue: 0, expense: 0 };
       if (acct.type === 'Revenue') return { revenue: Number(t.amount) || 0, expense: 0 };
+      if (acct.type === OTHER_INCOME_TYPE) return { revenue:0,otherIncome:Number(t.amount)||0,expense:0 };
       if (acct.type === 'Expense') return { revenue: 0, expense: -(Number(t.amount) || 0) };
       return { revenue: 0, expense: 0 };
     }
@@ -1469,27 +1470,30 @@ async function fetchAllRows(table, clientId, orderCol) {
       const debit = Number(line.debit) || 0;
       const credit = Number(line.credit) || 0;
       if (acct.type === 'Revenue') return { revenue: credit - debit, expense: 0 };
+      if (acct.type === OTHER_INCOME_TYPE) return { revenue:0,otherIncome:credit-debit,expense:0 };
       if (acct.type === 'Expense') return { revenue: 0, expense: debit - credit };
       return { revenue: 0, expense: 0 };
     }
 
-    let txRevenueMTD = 0, txExpenseMTD = 0;
-    let txRevenueYTD = 0, txExpenseYTD = 0;
+    let txRevenueMTD = 0, txExpenseMTD = 0, txOtherIncomeMTD=0;
+    let txRevenueYTD = 0, txExpenseYTD = 0, txOtherIncomeYTD=0;
 
     transactions.forEach(t => {
       const natural = transactionNaturalAmount(t);
       if (t.date?.slice(0, 7) === month) {
         txRevenueMTD += natural.revenue;
         txExpenseMTD += natural.expense;
+        txOtherIncomeMTD += natural.otherIncome||0;
       }
       if (t.date?.slice(0, 4) === year) {
         txRevenueYTD += natural.revenue;
         txExpenseYTD += natural.expense;
+        txOtherIncomeYTD += natural.otherIncome||0;
       }
     });
 
-    let jeRevenueMTD = 0, jeExpenseMTD = 0;
-    let jeRevenueYTD = 0, jeExpenseYTD = 0;
+    let jeRevenueMTD = 0, jeExpenseMTD = 0, jeOtherIncomeMTD=0;
+    let jeRevenueYTD = 0, jeExpenseYTD = 0, jeOtherIncomeYTD=0;
 
     journalEntries.forEach(je => {
       (je.lines || []).forEach(line => {
@@ -1498,10 +1502,12 @@ async function fetchAllRows(table, clientId, orderCol) {
         if (je.date?.slice(0, 7) === month) {
           jeRevenueMTD += natural.revenue;
           jeExpenseMTD += natural.expense;
+          jeOtherIncomeMTD += natural.otherIncome||0;
         }
         if (je.date?.slice(0, 4) === year) {
           jeRevenueYTD += natural.revenue;
           jeExpenseYTD += natural.expense;
+          jeOtherIncomeYTD += natural.otherIncome||0;
         }
       });
     });
@@ -1516,12 +1522,14 @@ async function fetchAllRows(table, clientId, orderCol) {
       .reduce((s, i) => s + invoiceRevenueSubtotal(i), 0);
 
     const revenueMTD = txRevenueMTD + jeRevenueMTD + invoiceRevenueMTD;
+    const otherIncomeMTD=txOtherIncomeMTD+jeOtherIncomeMTD;
     const expensesMTD = txExpenseMTD + jeExpenseMTD;
-    const netIncomeMTD = revenueMTD - expensesMTD;
+    const netIncomeMTD = revenueMTD + otherIncomeMTD - expensesMTD;
 
     const salesYTD = txRevenueYTD + jeRevenueYTD + invoiceRevenueYTD;
+    const otherIncomeYTD=txOtherIncomeYTD+jeOtherIncomeYTD;
     const expensesYTD = txExpenseYTD + jeExpenseYTD;
-    const netIncomeYTD = salesYTD - expensesYTD;
+    const netIncomeYTD = salesYTD + otherIncomeYTD - expensesYTD;
 
     const arOpen = invoices
       .filter(i => i.date <= todayStr())
@@ -1541,9 +1549,11 @@ async function fetchAllRows(table, clientId, orderCol) {
 
     return {
       revenueMTD,
+      otherIncomeMTD,
       expensesMTD,
       netIncomeMTD,
       salesYTD,
+      otherIncomeYTD,
       expensesYTD,
       netIncomeYTD,
       arOpen,
