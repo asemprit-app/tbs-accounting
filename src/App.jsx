@@ -6732,6 +6732,11 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
         ...otherExpenseRows.filter(r => r.value !== 0).map(r => [r.code, r.name, r.value]),
         ['', 'Operating Expenses', totalOtherExpense],
         ...(totalCogs !== 0 ? [['', 'Total Expenses incl. COGS', totalExpense]] : []),
+        ['', 'Operating Income', operatingIncome],
+        ...(otherIncomeRows.some(r=>r.value!==0) ? [
+          ...otherIncomeRows.filter(r=>r.value!==0).map(r=>[r.code,r.name,r.value]),
+          ['', 'Total Non-Operating Income',totalOtherIncome],
+        ] : []),
         ['', 'Net Income', netIncome],
       ];
       return { title: `P&L — ${from} to ${to}`, header: ['Code', 'Account', 'Amount'], rows };
@@ -6920,7 +6925,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     const periods = getSubPeriods(from, to, kind);
     const isAsOf = key === 'balance_sheet';
     let rowAccounts = [];
-    if (key === 'pnl') rowAccounts = [...revenueAccts, ...expenseAccts];
+    if (key === 'pnl') rowAccounts = [...revenueAccts, ...expenseAccts, ...otherIncomeAccts];
     else if (key === 'balance_sheet') rowAccounts = [...assetAccts, ...liabilityAccts, ...equityAccts];
     else if (key === 'ap') rowAccounts = liabilityAccts;
     else return null;
@@ -6934,6 +6939,24 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       });
       return [a.code, a.name, ...values];
     }).filter(r => r.slice(2).some(v => v !== 0));
+    if(key==='pnl'){
+      const periodValues=periods.map(p=>{
+        const sales=revenueAccts.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0)
+          +invoices.filter(i=>i.date>=p.from&&i.date<=p.to).reduce((sum,i)=>sum+invoiceRevenueSubtotal(i),0);
+        const costs=cogsRows.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0);
+        const operatingExpenses=otherExpenseRows.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0);
+        const otherIncome=otherIncomeAccts.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0);
+        return pnlWithOtherIncome({sales,cogs:costs,operatingExpenses,otherIncome});
+      });
+      const operationalRows=rows.filter(r=>!otherIncomeAccts.some(a=>a.code===r[0]));
+      const nonOperatingRows=rows.filter(r=>otherIncomeAccts.some(a=>a.code===r[0]));
+      const extraNonOperating=nonOperatingRows.length>0||periodValues.some(v=>v.totalOtherIncome!==0);
+      const summary=(label,key)=>['',label,...periodValues.map(p=>p[key])];
+      rows.splice(0,rows.length,...operationalRows,
+        summary('Operating Income','operatingIncome'),
+        ...(extraNonOperating?[...nonOperatingRows,summary('Total Non-Operating Income','totalOtherIncome')]:[]),
+        summary('Net Income','netIncome'));
+    }
     return { title: `${REPORT_OPTIONS.find(([id]) => id === key)[1]} — ${toNumeralDate(from)} to ${toNumeralDate(to)} (${kind})`, header, rows };
   }
 
@@ -7220,6 +7243,15 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
           {otherExpenseRows.filter(r => r.value !== 0).map(r => <Row key={r.code} label={r.name} value={r.value} gl={r.code} mode="period" />)}
           <Row label="Operating Expenses" value={totalOtherExpense} bold />
           {totalCogs !== 0 && <Row label="Total Expenses incl. COGS" value={totalExpense} bold />}
+          <div style={{borderTop:'1px solid #E2E5E9',marginTop:8,paddingTop:8}}>
+            <Row label="Operating Income" value={operatingIncome} bold />
+          </div>
+          {otherIncomeRows.some(r=>r.value!==0) && <>
+            <div style={{fontSize:12,color:'#6B7280',margin:'12px 0 8px'}}>Non-Operating Income (Other Income)</div>
+            {otherIncomeRows.filter(r=>r.value!==0).map(r=>
+              <Row key={r.code} label={r.name} value={r.value} gl={r.code} mode="period"/>)}
+            <Row label="Total Non-Operating Income" value={totalOtherIncome} bold/>
+          </>}
           <div style={{ borderTop: '1px solid #E2E5E9', marginTop: 8, paddingTop: 8 }}>
             <Row label="Net Income" value={netIncome} bold />
           </div>
@@ -7650,7 +7682,7 @@ function ChartOfAccountsView({ accounts, setAccounts, confirmAccountImpact, isMa
     setAccounts(prev => prev.filter(a => a.code !== code));
   }
 
-  const types = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense'];
+  const types = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense', OTHER_INCOME_TYPE];
   const grouped = types.map(t => ({ type: t, rows: accounts.filter(a => a.type === t).sort((a, b) => a.code.localeCompare(b.code)) }));
 
   return (
@@ -7695,6 +7727,12 @@ function ChartOfAccountsView({ accounts, setAccounts, confirmAccountImpact, isMa
                 {types.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
+            {form.type === OTHER_INCOME_TYPE && (
+              <div style={{fontSize:12,color:'#0F6E56',maxWidth:280}}>
+                Non-operating income is shown after Operating Expenses and Operating Income.
+                It increases Net Income, but does not increase Total Sales.
+              </div>
+            )}
             {form.type === 'Expense' && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, marginBottom: 8 }}>
                 <input type="checkbox" checked={form.isCogs} onChange={e => setForm(f => ({ ...f, isCogs: e.target.checked }))} /> Cost of Goods Sold
