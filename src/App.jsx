@@ -6993,22 +6993,23 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     const map = {};
     transactions.forEach(t => {
       const m = t.date.slice(0, 7);
-      map[m] = map[m] || { revenue: 0, expense: 0 };
+      map[m] = map[m] || { revenue: 0, expense: 0, otherIncome:0 };
       const acct = accounts.find(g => g.code === t.gl);
       if (acct?.type === 'Expense') map[m].expense += Math.abs(t.amount);
       if (acct?.type === 'Revenue') map[m].revenue += Math.abs(t.amount);
+      if (acct?.type === OTHER_INCOME_TYPE) map[m].otherIncome += Number(t.amount)||0;
     });
     invoices.forEach(inv => {
       const m = inv.date.slice(0, 7);
-      map[m] = map[m] || { revenue: 0, expense: 0 };
+      map[m] = map[m] || { revenue: 0, expense: 0, otherIncome:0 };
       map[m].revenue += invoiceRevenueSubtotal(inv);
     });
     return Object.entries(map).sort();
   }, [transactions, invoices, invoiceRevenueSubtotal, accounts]);
 
   function downloadCSV() {
-    let csv = 'Month,Revenue,Expenses,Net\n';
-    byMonth.forEach(([m, v]) => { csv += `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${(v.revenue - v.expense).toFixed(2)}\n`; });
+    let csv = 'Month,Sales,Expenses,Other Income,Net Income\n';
+    byMonth.forEach(([m,v])=>{csv+=`${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${v.otherIncome.toFixed(2)},${(v.revenue+v.otherIncome-v.expense).toFixed(2)}\n`;});
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
