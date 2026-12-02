@@ -119,7 +119,9 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
      comparisonPeriod,comparison,comparisonHasActivity,
      monthlyRows,monthlyKpis,monthlyFindings,
      monthlySalesRows:monthlySales.rows,monthlySalesTotal:monthlySales.totalSales,
-     monthlyExpenseTotal:monthlySales.totalExpenses,monthlyNetTotal:monthlySales.totalNet,
+     monthlyExpenseTotal:monthlySales.totalExpenses,
+     monthlyOtherIncomeTotal:monthlySales.totalOtherIncome,
+     monthlyNetTotal:monthlySales.totalNet,
      topExpenses,operationalRows};
  }
 
