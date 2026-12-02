@@ -224,13 +224,15 @@ export function createExecutivePdf(payload){
   heading('Tabla mensual de ventas, gastos y ganancia neta');
   const tableRows=months.map(row=>[
     row.label+(row.partialMonth?' *':''),money(row.sales),money(row.expenses),
-    money(row.netIncome),
+    money(row.otherIncome),money(row.netIncome),
     row.changePercent===null?'N/D':(row.changePercent>0?'+':'')+row.changePercent.toFixed(1)+'%',
   ]);
-  tableRows.push(['TOTAL',money(payload.monthlySalesTotal),money(payload.monthlyExpenseTotal),money(payload.monthlyNetTotal),'-']);
-  table(['Mes','Ventas','Gastos','Neto','Cambio ventas'],tableRows,[88,103,103,103,maxW-397]);
+  tableRows.push(['TOTAL',money(payload.monthlySalesTotal),money(payload.monthlyExpenseTotal),
+    money(payload.monthlyOtherIncomeTotal),money(payload.monthlyNetTotal),'-']);
+  table(['Mes','Ventas','Gastos','Otros ingresos','Neto','Cambio ventas'],
+    tableRows,[80,87,87,90,87,maxW-431]);
   if(months.some(row=>row.partialMonth))text('* Mes parcial: solo los dias dentro del periodo seleccionado.',{size:8,color:grey});
-  text('Gastos incluye costo de ventas. Las barras bajo cero representan saldos negativos; rojo significa perdida neta. El cambio en ventas es N/D cuando la base es cero o negativa.',{size:8,color:grey});
+  text('Otros ingresos no operacionales no se incluyen en ventas, pero se agregan a ganancia neta. Gastos incluye costo de ventas. Rojo significa perdida neta; el cambio en ventas es N/D si la base no es positiva.',{size:8,color:grey});
  }
  if(include('charts')){
  bars('Ventas, gastos y ganancia neta',[

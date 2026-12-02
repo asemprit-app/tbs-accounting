@@ -110,22 +110,24 @@ export async function buildExecutiveWord(payload){
     }
   }
   contents.push(p('Azul: ventas; dorado: gastos (incluyendo costo de ventas); verde: ganancia; rojo: perdida neta.',{size:18}));
-  contents.push(title('Tabla mensual de ventas, gastos y ganancia neta'));
-  contents.push(table(['Mes','Ventas','Gastos','Ganancia neta','Var. ventas'],[
+  contents.push(title('Tabla mensual de ventas, gastos, otros ingresos y ganancia neta'));
+  contents.push(table(['Mes','Ventas','Gastos','Otros ingresos','Ganancia neta','Var. ventas'],[
     ...months.map(row=>[
       row.label+(row.partialMonth?' *':''),
       metricDisplay('revenue',row.sales),
       metricDisplay('expenses',row.expenses),
+      metricDisplay('other_income',row.otherIncome),
       metricDisplay('net_income',row.netIncome),
       row.changePercent===null?'N/D':(row.changePercent>0?'+':'')+row.changePercent.toFixed(1)+'%',
     ]),
     ['TOTAL',metricDisplay('revenue',payload.monthlySalesTotal),
       metricDisplay('expenses',payload.monthlyExpenseTotal),
+      metricDisplay('other_income',payload.monthlyOtherIncomeTotal),
       metricDisplay('net_income',payload.monthlyNetTotal),'-'],
   ]));
   if(months.some(row=>row.partialMonth))
     contents.push(p('* Mes parcial: solo los dias dentro del periodo seleccionado.',{size:18}));
-  contents.push(p('Los gastos incluyen costo de ventas. La variacion % es N/D si el mes anterior registra ventas cero o negativas.',{size:18}));
+  contents.push(p('Otros ingresos no operacionales no se incluyen en ventas, pero forman parte de la ganancia neta. Los gastos incluyen costo de ventas. La variacion % es N/D si el mes anterior registra ventas cero o negativas.',{size:18}));
  }
  if(include('charts')){
   contents.push(title('Graficas financieras - barras verticales'));

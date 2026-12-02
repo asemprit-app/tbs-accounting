@@ -6,8 +6,8 @@ const currency = new Intl.NumberFormat('en-US', {
 export const financialReportMoney = value => currency.format(Number(value)||0);
 
 const TOP_LEVEL_TOTALS = new Set([
- 'Total Sales','Total COGS','Gross Profit','Operating Expenses',
- 'Total Expenses incl. COGS','Net Income','Total Assets',
+ 'Total Sales','Total COGS','Gross Profit','Operating Expenses','Operating Income',
+ 'Total Expenses incl. COGS','Total Non-Operating Income','Net Income','Total Assets',
  'Total Liabilities','Total Equity','Liabilities + Equity',
  'Balance Check (Assets - Liabilities - Equity)',
  'Net Cash from Operating Activities','Net Cash from Investing Activities',
@@ -60,6 +60,8 @@ export function presentFinancialReportRows(reportKey, rows, breakdown=false) {
         const hasCogs=(rows||[]).some(row=>row[1]==='Total COGS');
         output.push(sectionRow(hasCogs?'Cost of Goods Sold':'Expenses'));
       } else if(label==='Gross Profit')output.push(sectionRow('Expenses'));
+      else if(label==='Operating Income'&&(rows||[]).some(r=>r[1]==='Total Non-Operating Income'))
+        output.push(sectionRow('Non-Operating Income'));
     }
     if(reportKey==='balance_sheet'){
       if(label==='Total Assets')output.push(sectionRow('Liabilities'));

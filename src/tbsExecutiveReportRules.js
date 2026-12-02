@@ -5,8 +5,9 @@ export const KPI_OPTIONS=Object.freeze([
  {key:'revenue',label:'Ventas',meaning:'Ingresos registrados por servicios y productos durante el período.'},
  {key:'gross_margin',label:'Margen bruto',meaning:'Parte de las ventas que queda después de los costos directos registrados.'},
  {key:'expenses',label:'Gastos totales',meaning:'Costos directos y gastos operacionales contabilizados durante el período.'},
- {key:'net_income',label:'Ganancia neta',meaning:'Ventas menos gastos totales registrados durante el período.'},
- {key:'net_margin',label:'Margen neto',meaning:'Porcentaje de cada dólar de venta que queda como ganancia neta.'},
+ {key:'other_income',label:'Otros ingresos no operacionales',meaning:'Ingresos fuera de ventas; se incluyen en ganancia neta, no en ventas.'},
+ {key:'net_income',label:'Ganancia neta',meaning:'Ventas más otros ingresos no operacionales, menos gastos totales registrados durante el período.'},
+ {key:'net_margin',label:'Margen neto',meaning:'Ganancia neta como porcentaje de ventas; puede incluir otros ingresos fuera de ventas.'},
  {key:'cash',label:'Efectivo contable',meaning:'Saldo de las cuentas identificadas como bancos o efectivo a la fecha de cierre.'},
  {key:'cash_movement',label:'Movimiento de efectivo',meaning:'Cambio neto en las cuentas de efectivo durante el período; no equivale a flujo operacional auditado.'},
  {key:'receivables',label:'Cuentas por cobrar',meaning:'Saldo contable de A/R a la fecha de cierre, sujeto a conciliación del submayor.'},
@@ -64,7 +65,7 @@ export function executiveMetrics(financials={}){
  const expenses=round2(f.expenses);
  const income=round2(f.netIncome);
  return {
-  revenue, expenses,net_income:income,
+  revenue,other_income:round2(f.otherIncome),expenses,net_income:income,
   gross_margin:f.hasCogs&&revenue>0?round2((revenue-costs)/revenue*100):null,
   net_margin:revenue>0?round2(income/revenue*100):null,
   cash:round2(f.cash),cash_movement:round2(f.cashMovement),
@@ -83,7 +84,8 @@ export function executiveNarrative(financials={},prior={},sector='general'){
   shortTerm.push('Confirmar que estados bancarios, facturas, gastos y asientos del período estén registrados.');
  }else{
   findings.push('Se registraron ventas de '+usd(current.revenue)+' y '+(current.net_income<0?'una pérdida neta de '+usd(Math.abs(current.net_income)):'una ganancia neta de '+usd(current.net_income))+' en el período. Ambos importes provienen del P&L calculado por TBS.');
-  if(current.net_margin!==null) findings.push('El margen neto del período es '+current.net_margin+'%: esta cifra indica qué proporción de ventas permanece después de los gastos registrados.');
+  if(current.other_income!==0)findings.push('Otros ingresos no operacionales: '+usd(current.other_income)+'. Se excluyen de ventas y de la ganancia operacional, pero se incluyen en ganancia neta.');
+  if(current.net_margin!==null) findings.push('El margen neto del período es '+current.net_margin+'% de ventas; incluye otros ingresos no operacionales cuando existen.');
   if(current.net_income<0){
    risks.push('El período registra pérdida neta. Confirmar si hay cargos extraordinarios y revisar el punto de equilibrio antes de ampliar compromisos.');
    shortTerm.push('Revisar de inmediato gastos controlables y márgenes de las principales actividades de venta para recuperar rentabilidad.');

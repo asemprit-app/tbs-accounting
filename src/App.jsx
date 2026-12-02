@@ -11,6 +11,7 @@ import { drawRegisterPdf, assertNonblankPdfPages } from './tbsRegisterPdf.js';
 import { jsPDF } from 'jspdf';
 import { drawInvoiceEmailPdf } from './tbsInvoiceEmailPdf.js';
 import { incomeThroughDate } from './tbsBalanceSheetIncome.js';
+import { OTHER_INCOME_TYPE, OTHER_INCOME_ACCOUNT_CODE, pnlWithOtherIncome } from './tbsOtherIncome.js';
 import { drawSinglePagePaymentPdf, payStubPdfModel, serviceReceiptPdfModel } from './tbsPaymentEmailPdf.js';
 import { cardAwareTransactionPostings, potentiallyUnmatchedCardTransfers } from './tbsCardPaymentAccounting.js';
 import { inferCreditCardSourceSigns } from './tbsCreditCardStatementSigns.js';
@@ -595,8 +596,8 @@ function TestInvoiceEmailButton() {
   </div>;
 }
 
-const ACCOUNT_TYPE_LABELS = { Asset: 'Assets', Liability: 'Liabilities', Equity: 'Capital', Revenue: 'Income', Expense: 'Expenses' };
-const ACCOUNT_TYPE_ORDER = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense'];
+const ACCOUNT_TYPE_LABELS = { Asset: 'Assets', Liability: 'Liabilities', Equity: 'Capital', Revenue: 'Income', Expense: 'Expenses', 'Other Income': 'Non-Operating Income' };
+const ACCOUNT_TYPE_ORDER = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense', OTHER_INCOME_TYPE];
 function AccountOptions({ accounts }) {
   return ACCOUNT_TYPE_ORDER.map(t => {
     const rows = accounts.filter(a => a.type === t);
@@ -1458,6 +1459,7 @@ async function fetchAllRows(table, clientId, orderCol) {
       const acct = accounts.find(a => a.code === t.gl);
       if (!acct) return { revenue: 0, expense: 0 };
       if (acct.type === 'Revenue') return { revenue: Number(t.amount) || 0, expense: 0 };
+      if (acct.type === OTHER_INCOME_TYPE) return { revenue:0,otherIncome:Number(t.amount)||0,expense:0 };
       if (acct.type === 'Expense') return { revenue: 0, expense: -(Number(t.amount) || 0) };
       return { revenue: 0, expense: 0 };
     }
@@ -1468,27 +1470,30 @@ async function fetchAllRows(table, clientId, orderCol) {
       const debit = Number(line.debit) || 0;
       const credit = Number(line.credit) || 0;
       if (acct.type === 'Revenue') return { revenue: credit - debit, expense: 0 };
+      if (acct.type === OTHER_INCOME_TYPE) return { revenue:0,otherIncome:credit-debit,expense:0 };
       if (acct.type === 'Expense') return { revenue: 0, expense: debit - credit };
       return { revenue: 0, expense: 0 };
     }
 
-    let txRevenueMTD = 0, txExpenseMTD = 0;
-    let txRevenueYTD = 0, txExpenseYTD = 0;
+    let txRevenueMTD = 0, txExpenseMTD = 0, txOtherIncomeMTD=0;
+    let txRevenueYTD = 0, txExpenseYTD = 0, txOtherIncomeYTD=0;
 
     transactions.forEach(t => {
       const natural = transactionNaturalAmount(t);
       if (t.date?.slice(0, 7) === month) {
         txRevenueMTD += natural.revenue;
         txExpenseMTD += natural.expense;
+        txOtherIncomeMTD += natural.otherIncome||0;
       }
       if (t.date?.slice(0, 4) === year) {
         txRevenueYTD += natural.revenue;
         txExpenseYTD += natural.expense;
+        txOtherIncomeYTD += natural.otherIncome||0;
       }
     });
 
-    let jeRevenueMTD = 0, jeExpenseMTD = 0;
-    let jeRevenueYTD = 0, jeExpenseYTD = 0;
+    let jeRevenueMTD = 0, jeExpenseMTD = 0, jeOtherIncomeMTD=0;
+    let jeRevenueYTD = 0, jeExpenseYTD = 0, jeOtherIncomeYTD=0;
 
     journalEntries.forEach(je => {
       (je.lines || []).forEach(line => {
@@ -1497,10 +1502,12 @@ async function fetchAllRows(table, clientId, orderCol) {
         if (je.date?.slice(0, 7) === month) {
           jeRevenueMTD += natural.revenue;
           jeExpenseMTD += natural.expense;
+          jeOtherIncomeMTD += natural.otherIncome||0;
         }
         if (je.date?.slice(0, 4) === year) {
           jeRevenueYTD += natural.revenue;
           jeExpenseYTD += natural.expense;
+          jeOtherIncomeYTD += natural.otherIncome||0;
         }
       });
     });
@@ -1515,12 +1522,14 @@ async function fetchAllRows(table, clientId, orderCol) {
       .reduce((s, i) => s + invoiceRevenueSubtotal(i), 0);
 
     const revenueMTD = txRevenueMTD + jeRevenueMTD + invoiceRevenueMTD;
+    const otherIncomeMTD=txOtherIncomeMTD+jeOtherIncomeMTD;
     const expensesMTD = txExpenseMTD + jeExpenseMTD;
-    const netIncomeMTD = revenueMTD - expensesMTD;
+    const netIncomeMTD = revenueMTD + otherIncomeMTD - expensesMTD;
 
     const salesYTD = txRevenueYTD + jeRevenueYTD + invoiceRevenueYTD;
+    const otherIncomeYTD=txOtherIncomeYTD+jeOtherIncomeYTD;
     const expensesYTD = txExpenseYTD + jeExpenseYTD;
-    const netIncomeYTD = salesYTD - expensesYTD;
+    const netIncomeYTD = salesYTD + otherIncomeYTD - expensesYTD;
 
     const arOpen = invoices
       .filter(i => i.date <= todayStr())
@@ -1540,9 +1549,11 @@ async function fetchAllRows(table, clientId, orderCol) {
 
     return {
       revenueMTD,
+      otherIncomeMTD,
       expensesMTD,
       netIncomeMTD,
       salesYTD,
+      otherIncomeYTD,
       expensesYTD,
       netIncomeYTD,
       arOpen,
@@ -1929,7 +1940,8 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   const cards = [
     { label: 'Bank (net recorded)', value: money(summary.cash) },
     { label: 'Open A/R', value: money(summary.arOpen) },
-    { label: 'Revenue this month', value: money(summary.revenueMTD) },
+    { label: 'Sales this month', value: money(summary.revenueMTD) },
+    { label: 'Other Income this month', value: money(summary.otherIncomeMTD) },
     { label: 'Expenses this month', value: money(summary.expensesMTD) },
     { label: 'Net Income this month', value: money(summary.netIncomeMTD) },
     { label: 'Total Sales (YTD)', value: money(summary.salesYTD) },
@@ -1939,7 +1951,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   const byMonth = useMemo(() => {
     const map = {};
     const ensure = m => {
-      if (!map[m]) map[m] = { revenue: 0, expense: 0 };
+      if (!map[m]) map[m] = { revenue: 0, expense: 0, otherIncome:0 };
       return map[m];
     };
 
@@ -1949,6 +1961,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
       const bucket = ensure(m);
       const acct = accounts.find(a => a.code === t.gl);
       if (acct?.type === 'Revenue') bucket.revenue += Number(t.amount) || 0;
+      if (acct?.type === OTHER_INCOME_TYPE) bucket.otherIncome += Number(t.amount)||0;
       if (acct?.type === 'Expense') bucket.expense += -(Number(t.amount) || 0);
     });
 
@@ -1962,6 +1975,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
         const debit = Number(line.debit) || 0;
         const credit = Number(line.credit) || 0;
         if (acct?.type === 'Revenue') bucket.revenue += credit - debit;
+        if (acct?.type === OTHER_INCOME_TYPE) bucket.otherIncome += credit-debit;
         if (acct?.type === 'Expense') bucket.expense += debit - credit;
       });
     });
@@ -1976,8 +1990,9 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   }, [transactions, invoices, journalEntries, invoiceRevenueSubtotal, accounts]);
 
   function downloadCSV() {
-    let csv = 'Month,Revenue,Expenses,Net\n';
-    byMonth.forEach(([m, v]) => { csv += `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${(v.revenue - v.expense).toFixed(2)}\n`; });
+    let csv = 'Month,Sales,Operating and COGS Expenses,Other Income,Net Income\n';
+    byMonth.forEach(([m,v])=>{ csv +=
+      `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${v.otherIncome.toFixed(2)},${(v.revenue+v.otherIncome-v.expense).toFixed(2)}\n`; });
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1989,7 +2004,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
     <div>
       <h2 style={{ margin: '0 0 6px' }}>Dashboard</h2>
       <div style={{ fontSize: 12.5, color: '#6B7280', marginBottom: 16 }}>
-        Revenue, Expenses and Net Income use the same accounting logic as the P&amp;L, including Journal Entries and excluding Reimbursable Expense invoice lines from Income.
+        Sales exclude Other Income. Net Income includes non-operating income and Journal Entries, and excludes Reimbursable Expense invoice lines from revenue.
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 24 }}>
         {cards.map(c => (
@@ -2019,14 +2034,16 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
         <Card style={{ marginBottom: 16 }}>
           <div style={{ height: 240 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={byMonth.map(([m, v]) => ({ mes: m, Revenue: Number(v.revenue.toFixed(2)), Expenses: Number(v.expense.toFixed(2)) }))}>
+              <BarChart data={byMonth.map(([m, v]) => ({ mes:m, Sales:Number(v.revenue.toFixed(2)),
+                Expenses:Number(v.expense.toFixed(2)), 'Other Income':Number(v.otherIncome.toFixed(2)) }))}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#F0F1F3" />
                 <XAxis dataKey="mes" fontSize={12} />
                 <YAxis fontSize={12} tickFormatter={formatDecimal} />
                 <Tooltip formatter={(v) => money(v)} />
                 <Legend />
-                <Bar dataKey="Revenue" fill="#0F6E56" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Sales" fill="#0F6E56" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="Expenses" fill="#D85A30" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Other Income" fill="#3C78AC" radius={[4,4,0,0]}/>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -2036,7 +2053,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
       <Card>
         <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
-            <th style={{ padding: '6px 4px' }}>Month</th><th style={{ padding: '6px 4px' }}>Revenue</th><th style={{ padding: '6px 4px' }}>Expenses</th><th style={{ padding: '6px 4px' }}>Net</th>
+            <th style={{ padding: '6px 4px' }}>Month</th><th style={{ padding: '6px 4px' }}>Sales</th><th style={{ padding: '6px 4px' }}>Expenses</th><th style={{ padding: '6px 4px' }}>Other Income</th><th style={{ padding: '6px 4px' }}>Net Income</th>
           </tr></thead>
           <tbody>
             {byMonth.map(([m, v]) => (
@@ -2044,7 +2061,8 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
                 <td style={{ padding: '6px 4px' }}>{m}</td>
                 <td style={{ padding: '6px 4px' }}>{money(v.revenue)}</td>
                 <td style={{ padding: '6px 4px' }}>{money(v.expense)}</td>
-                <td style={{ padding: '6px 4px', fontWeight: 600 }}>{money(v.revenue - v.expense)}</td>
+                <td style={{ padding: '6px 4px' }}>{money(v.otherIncome)}</td>
+                <td style={{ padding: '6px 4px', fontWeight: 600 }}>{money(v.revenue+v.otherIncome-v.expense)}</td>
               </tr>
             ))}
           </tbody>
@@ -6532,6 +6550,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   }
 
   const revenueAccts = accounts.filter(a => a.type === 'Revenue');
+  const otherIncomeAccts = accounts.filter(a => a.type === OTHER_INCOME_TYPE);
   const expenseAccts = accounts.filter(a => a.type === 'Expense');
   const assetAccts = accounts.filter(a => a.type === 'Asset');
   const liabilityAccts = reportAccounts.filter(a => a.type === 'Liability');
@@ -6545,14 +6564,18 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
 
   const revenueRows = revenueAccts.map(a => ({ ...a, value: activityInPeriod(a.code, from, to) }));
   const totalRevenue = revenueRows.reduce((s, r) => s + r.value, 0) + invoiceRevenueInPeriod;
+  const otherIncomeRows = otherIncomeAccts.map(a => ({ ...a, value: activityInPeriod(a.code, from, to) }));
+  const totalOtherIncome = otherIncomeRows.reduce((s, r) => s + r.value, 0);
   const expenseRows = expenseAccts.map(a => ({ ...a, value: activityInPeriod(a.code, from, to) }));
   const cogsRows = expenseRows.filter(r => r.isCogs);
   const otherExpenseRows = expenseRows.filter(r => !r.isCogs);
   const totalCogs = cogsRows.reduce((s, r) => s + r.value, 0);
   const totalOtherExpense = otherExpenseRows.reduce((s, r) => s + r.value, 0);
   const totalExpense = totalCogs + totalOtherExpense;
-  const grossProfit = totalRevenue - totalCogs;
-  const netIncome = totalRevenue - totalExpense;
+  const {grossProfit,operatingIncome,netIncome}=pnlWithOtherIncome({
+    sales:totalRevenue,cogs:totalCogs,operatingExpenses:totalOtherExpense,
+    otherIncome:totalOtherIncome,
+  });
 
   const assetRows = assetAccts.map(a => ({ ...a, value: balanceAsOf(a.code, to) }));
   const totalAssets = assetRows.reduce((s, r) => s + r.value, 0);
@@ -6631,7 +6654,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   // Same signed postings, invoice recognition and end date as the existing P&L and BS.
   // Previous period uses an equal count of days; no yearly market benchmark is assumed.
   const priorExecutivePeriod=previousComparablePeriod(from,to);
-  const pnlCodes=new Set([...revenueAccts,...expenseAccts].map(a=>a.code));
+  const pnlCodes=new Set([...revenueAccts,...expenseAccts,...otherIncomeAccts].map(a=>a.code));
   const periodRecordCount=postings.filter(p=>p.date>=from&&p.date<=to&&pnlCodes.has(p.gl)).length
     +invoices.filter(inv=>inv.date>=from&&inv.date<=to).length;
   const priorPostings=priorExecutivePeriod?postings.filter(p=>
@@ -6643,9 +6666,12 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     +priorInvoices.reduce((sum,inv)=>sum+(Number(invoiceRevenueSubtotal(inv))||0),0);
   const priorExpenses=priorPostings.filter(p=>expenseAccts.some(a=>a.code===p.gl))
     .reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+  const priorOtherIncome=priorPostings.filter(p=>otherIncomeAccts.some(a=>a.code===p.gl))
+    .reduce((sum,p)=>sum+(Number(p.amount)||0),0);
   const priorFinancial={
     from:priorExecutivePeriod?.from||'',to:priorExecutivePeriod?.to||'',
-    revenue:priorRevenue,expenses:priorExpenses,netIncome:priorRevenue-priorExpenses,
+    revenue:priorRevenue,expenses:priorExpenses,otherIncome:priorOtherIncome,
+    netIncome:priorRevenue+priorOtherIncome-priorExpenses,
     hasActivity:priorPostings.some(p=>pnlCodes.has(p.gl))||priorInvoices.length>0,
   };
   // Reconstruct each selected comparison range with the exact signed
@@ -6655,25 +6681,28 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     const activity=(codes)=>windowPostings.filter(p=>codes.has(p.gl))
       .reduce((sum,p)=>sum+(Number(p.amount)||0),0);
     const revenueCodes=new Set(revenueAccts.map(a=>a.code));
+    const otherIncomeCodes=new Set(otherIncomeAccts.map(a=>a.code));
     const expenseCodes=new Set(expenseAccts.map(a=>a.code));
     const cogsCodes=new Set(cogsRows.map(a=>a.code));
     const invoiceRecords=invoices.filter(i=>i.date>=rangeFrom&&i.date<=rangeTo);
     const revenue=activity(revenueCodes)+invoiceRecords.reduce((sum,i)=>sum+(Number(invoiceRevenueSubtotal(i))||0),0);
+    const otherIncome=activity(otherIncomeCodes);
     const expenses=activity(expenseCodes);
     const endingCash=cashAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,rangeTo),0);
     const beforeStart=new Date(Date.parse(rangeFrom+'T00:00:00Z')-86400000).toISOString().slice(0,10);
     const startingCash=cashAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,beforeStart),0);
     return {
-      revenue,expenses,netIncome:revenue-expenses,cogs:activity(cogsCodes),hasCogs:cogsRows.length>0,
+      revenue,otherIncome,expenses,netIncome:revenue+otherIncome-expenses,
+      cogs:activity(cogsCodes),hasCogs:cogsRows.length>0,
       cash:endingCash,cashMovement:endingCash-startingCash,
       receivables:tradeReceivableGL?balanceAsOf(tradeReceivableGL,rangeTo):null,
       assets:assetAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,rangeTo),0),
       liabilities:liabilityAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,rangeTo),0),
-      periodRecords:windowPostings.some(p=>revenueCodes.has(p.gl)||expenseCodes.has(p.gl))||invoiceRecords.length>0,
+      periodRecords:windowPostings.some(p=>revenueCodes.has(p.gl)||expenseCodes.has(p.gl)||otherIncomeCodes.has(p.gl))||invoiceRecords.length>0,
     };
   }
   const executiveFinancials={
-    revenue:totalRevenue,cogs:totalCogs,hasCogs:cogsRows.length>0,
+    revenue:totalRevenue,otherIncome:totalOtherIncome,cogs:totalCogs,hasCogs:cogsRows.length>0,
     expenses:totalExpense,netIncome,cash:cfTotalEnding,cashMovement:netCashChange,
     receivables:tradeReceivableGL?balanceAsOf(tradeReceivableGL,to):null,
     liabilities:totalLiabilities,assets:totalAssets,balanceDifference:balanceSheetDifference,
@@ -6720,6 +6749,11 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
         ...otherExpenseRows.filter(r => r.value !== 0).map(r => [r.code, r.name, r.value]),
         ['', 'Operating Expenses', totalOtherExpense],
         ...(totalCogs !== 0 ? [['', 'Total Expenses incl. COGS', totalExpense]] : []),
+        ['', 'Operating Income', operatingIncome],
+        ...(otherIncomeRows.some(r=>r.value!==0) ? [
+          ...otherIncomeRows.filter(r=>r.value!==0).map(r=>[r.code,r.name,r.value]),
+          ['', 'Total Non-Operating Income',totalOtherIncome],
+        ] : []),
         ['', 'Net Income', netIncome],
       ];
       return { title: `P&L — ${from} to ${to}`, header: ['Code', 'Account', 'Amount'], rows };
@@ -6908,7 +6942,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     const periods = getSubPeriods(from, to, kind);
     const isAsOf = key === 'balance_sheet';
     let rowAccounts = [];
-    if (key === 'pnl') rowAccounts = [...revenueAccts, ...expenseAccts];
+    if (key === 'pnl') rowAccounts = [...revenueAccts, ...expenseAccts, ...otherIncomeAccts];
     else if (key === 'balance_sheet') rowAccounts = [...assetAccts, ...liabilityAccts, ...equityAccts];
     else if (key === 'ap') rowAccounts = liabilityAccts;
     else return null;
@@ -6922,6 +6956,24 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       });
       return [a.code, a.name, ...values];
     }).filter(r => r.slice(2).some(v => v !== 0));
+    if(key==='pnl'){
+      const periodValues=periods.map(p=>{
+        const sales=revenueAccts.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0)
+          +invoices.filter(i=>i.date>=p.from&&i.date<=p.to).reduce((sum,i)=>sum+invoiceRevenueSubtotal(i),0);
+        const costs=cogsRows.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0);
+        const operatingExpenses=otherExpenseRows.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0);
+        const otherIncome=otherIncomeAccts.reduce((sum,a)=>sum+activityInPeriod(a.code,p.from,p.to),0);
+        return pnlWithOtherIncome({sales,cogs:costs,operatingExpenses,otherIncome});
+      });
+      const operationalRows=rows.filter(r=>!otherIncomeAccts.some(a=>a.code===r[0]));
+      const nonOperatingRows=rows.filter(r=>otherIncomeAccts.some(a=>a.code===r[0]));
+      const extraNonOperating=nonOperatingRows.length>0||periodValues.some(v=>v.totalOtherIncome!==0);
+      const summary=(label,key)=>['',label,...periodValues.map(p=>p[key])];
+      rows.splice(0,rows.length,...operationalRows,
+        summary('Operating Income','operatingIncome'),
+        ...(extraNonOperating?[...nonOperatingRows,summary('Total Non-Operating Income','totalOtherIncome')]:[]),
+        summary('Net Income','netIncome'));
+    }
     return { title: `${REPORT_OPTIONS.find(([id]) => id === key)[1]} — ${toNumeralDate(from)} to ${toNumeralDate(to)} (${kind})`, header, rows };
   }
 
@@ -6941,22 +6993,23 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     const map = {};
     transactions.forEach(t => {
       const m = t.date.slice(0, 7);
-      map[m] = map[m] || { revenue: 0, expense: 0 };
+      map[m] = map[m] || { revenue: 0, expense: 0, otherIncome:0 };
       const acct = accounts.find(g => g.code === t.gl);
       if (acct?.type === 'Expense') map[m].expense += Math.abs(t.amount);
       if (acct?.type === 'Revenue') map[m].revenue += Math.abs(t.amount);
+      if (acct?.type === OTHER_INCOME_TYPE) map[m].otherIncome += Number(t.amount)||0;
     });
     invoices.forEach(inv => {
       const m = inv.date.slice(0, 7);
-      map[m] = map[m] || { revenue: 0, expense: 0 };
+      map[m] = map[m] || { revenue: 0, expense: 0, otherIncome:0 };
       map[m].revenue += invoiceRevenueSubtotal(inv);
     });
     return Object.entries(map).sort();
   }, [transactions, invoices, invoiceRevenueSubtotal, accounts]);
 
   function downloadCSV() {
-    let csv = 'Month,Revenue,Expenses,Net\n';
-    byMonth.forEach(([m, v]) => { csv += `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${(v.revenue - v.expense).toFixed(2)}\n`; });
+    let csv = 'Month,Sales,Expenses,Other Income,Net Income\n';
+    byMonth.forEach(([m,v])=>{csv+=`${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${v.otherIncome.toFixed(2)},${(v.revenue+v.otherIncome-v.expense).toFixed(2)}\n`;});
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -7208,6 +7261,15 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
           {otherExpenseRows.filter(r => r.value !== 0).map(r => <Row key={r.code} label={r.name} value={r.value} gl={r.code} mode="period" />)}
           <Row label="Operating Expenses" value={totalOtherExpense} bold />
           {totalCogs !== 0 && <Row label="Total Expenses incl. COGS" value={totalExpense} bold />}
+          <div style={{borderTop:'1px solid #E2E5E9',marginTop:8,paddingTop:8}}>
+            <Row label="Operating Income" value={operatingIncome} bold />
+          </div>
+          {otherIncomeRows.some(r=>r.value!==0) && <>
+            <div style={{fontSize:12,color:'#6B7280',margin:'12px 0 8px'}}>Non-Operating Income (Other Income)</div>
+            {otherIncomeRows.filter(r=>r.value!==0).map(r=>
+              <Row key={r.code} label={r.name} value={r.value} gl={r.code} mode="period"/>)}
+            <Row label="Total Non-Operating Income" value={totalOtherIncome} bold/>
+          </>}
           <div style={{ borderTop: '1px solid #E2E5E9', marginTop: 8, paddingTop: 8 }}>
             <Row label="Net Income" value={netIncome} bold />
           </div>
@@ -7638,7 +7700,7 @@ function ChartOfAccountsView({ accounts, setAccounts, confirmAccountImpact, isMa
     setAccounts(prev => prev.filter(a => a.code !== code));
   }
 
-  const types = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense'];
+  const types = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense', OTHER_INCOME_TYPE];
   const grouped = types.map(t => ({ type: t, rows: accounts.filter(a => a.type === t).sort((a, b) => a.code.localeCompare(b.code)) }));
 
   return (
@@ -7683,6 +7745,12 @@ function ChartOfAccountsView({ accounts, setAccounts, confirmAccountImpact, isMa
                 {types.map(t => <option key={t} value={t}>{t}</option>)}
               </select>
             </div>
+            {form.type === OTHER_INCOME_TYPE && (
+              <div style={{fontSize:12,color:'#0F6E56',maxWidth:280}}>
+                Non-operating income is shown after Operating Expenses and Operating Income.
+                It increases Net Income, but does not increase Total Sales.
+              </div>
+            )}
             {form.type === 'Expense' && (
               <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 14, marginBottom: 8 }}>
                 <input type="checkbox" checked={form.isCogs} onChange={e => setForm(f => ({ ...f, isCogs: e.target.checked }))} /> Cost of Goods Sold
