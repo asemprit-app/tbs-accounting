@@ -157,7 +157,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       PDF y CSV utilizan el mes seleccionado. Los indicadores generales incluyen todos los clientes; el detalle exportado respeta la búsqueda y el filtro de estado visibles. Seleccione «Todos» y borre la búsqueda para exportar el listado completo.
     </p>
     {error&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>No se pudo cargar el resumen: {error}</div>}
-    {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>
+    {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>}
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10,marginBottom:15}}>
       {cards.map(card=><button type="button" key={card.key} onClick={()=>setFilter(card.key)}
         style={{...panel,display:'flex',flexDirection:'column',gap:5,textAlign:'left',cursor:'pointer',
