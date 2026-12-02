@@ -20,7 +20,7 @@ export default function TBSMonthlySalesVisual({data,from,to}){
  const chartWidth=Math.max(620,rows.length*88);
  return <div>
   <p style={{fontSize:12,color:'#64748B'}}>
-   Ventas, gastos (incluyendo costo de ventas) y ganancia neta por mes,
+   Ventas, gastos (incluyendo costo de ventas), otros ingresos no operacionales y ganancia neta por mes,
    según el Profit &amp; Loss del {from} al {to}. Cada columna es un mes
    y las barras descienden bajo cero cuando el resultado es negativo.
   </p>
@@ -48,7 +48,7 @@ export default function TBSMonthlySalesVisual({data,from,to}){
      </div>
     </div>
     <p style={{fontSize:11,color:'#64748B',margin:'5px 0 0'}}>
-     Azul: ventas · Dorado: gastos · Verde: ganancia neta · Rojo: pérdida neta.
+     Azul: ventas · Dorado: gastos · Verde: ganancia neta · Rojo: pérdida neta. Otros ingresos no operacionales aparecen por separado en la tabla.
     </p>
    </div>
    <div style={{border:'1px solid #DAE4ED',borderRadius:8,padding:'15px 12px'}}>
@@ -56,7 +56,37 @@ export default function TBSMonthlySalesVisual({data,from,to}){
     <div style={{overflowX:'auto',marginTop:12}}>
      <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
       <thead><tr style={{background:'#EDF3F8',color:'#17365D'}}>
-       {['Mes','Ventas','Gastos (incl. COGS)','Ganancia neta','Cambio ventas $','Cambio ventas %'].map((h,i)=>
+       {['Mes','Ventas','Gastos (incl. COGS)','Otros ingresos','Ganancia neta','Cambio ventas .map((h,i)=>
+        <th key={h} style={{padding:'9px 7px',textAlign:i===0?'left':'right',whiteSpace:'nowrap'}}>{h}</th>)}
+      </tr></thead>
+      <tbody>{rows.map(row=><tr key={row.month} style={{borderBottom:'1px solid #E2E8F0'}}>
+       <td style={{padding:'8px 7px',whiteSpace:'nowrap'}}>{row.label}{row.partialMonth?' *':''}</td>
+       <td style={{padding:'8px 7px',textAlign:'right',whiteSpace:'nowrap'}}>{money(row.sales)}</td>
+       <td style={{padding:'8px 7px',textAlign:'right',whiteSpace:'nowrap'}}>{money(row.expenses)}</td>
+       <td style={{padding:'8px 7px',textAlign:'right',whiteSpace:'nowrap'}}>{money(row.otherIncome)}</td>
+       <td style={{padding:'8px 7px',textAlign:'right',whiteSpace:'nowrap',color:row.netIncome<0?'#AA4038':'#17365D',fontWeight:700}}>{money(row.netIncome)}</td>
+       <td style={{padding:'8px 7px',textAlign:'right',whiteSpace:'nowrap'}}>{change(row.change)}</td>
+       <td style={{padding:'8px 7px',textAlign:'right',whiteSpace:'nowrap'}}>{percent(row.changePercent)}</td>
+      </tr>)}</tbody>
+      <tfoot><tr style={{background:'#EAF1F8',color:'#17365D',fontWeight:700}}>
+       <td style={{padding:'9px 7px'}}>TOTAL</td>
+       <td style={{padding:'9px 7px',textAlign:'right'}}>{money(data.totalSales)}</td>
+       <td style={{padding:'9px 7px',textAlign:'right'}}>{money(data.totalExpenses)}</td>
+       <td style={{padding:'9px 7px',textAlign:'right'}}>{money(data.totalOtherIncome)}</td>
+       <td style={{padding:'9px 7px',textAlign:'right'}}>{money(data.totalNet)}</td>
+       <td colSpan={2}></td>
+      </tr></tfoot>
+     </table>
+    </div>
+    <p style={{fontSize:11,color:'#64748B'}}>
+     * Mes parcial: se incluyen solo los días dentro del período seleccionado.
+     Cuando el mes previo tiene ventas cero o negativas, la variación porcentual se muestra N/D.
+    </p>
+   </div>
+  </>}
+ </div>;
+}
+,'Cambio ventas %'].map((h,i)=>
         <th key={h} style={{padding:'9px 7px',textAlign:i===0?'left':'right',whiteSpace:'nowrap'}}>{h}</th>)}
       </tr></thead>
       <tbody>{rows.map(row=><tr key={row.month} style={{borderBottom:'1px solid #E2E8F0'}}>
