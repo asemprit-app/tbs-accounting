@@ -11,6 +11,7 @@ import { drawRegisterPdf, assertNonblankPdfPages } from './tbsRegisterPdf.js';
 import { jsPDF } from 'jspdf';
 import { drawInvoiceEmailPdf } from './tbsInvoiceEmailPdf.js';
 import { incomeThroughDate } from './tbsBalanceSheetIncome.js';
+import { OTHER_INCOME_TYPE, OTHER_INCOME_ACCOUNT_CODE, pnlWithOtherIncome } from './tbsOtherIncome.js';
 import { drawSinglePagePaymentPdf, payStubPdfModel, serviceReceiptPdfModel } from './tbsPaymentEmailPdf.js';
 import { cardAwareTransactionPostings, potentiallyUnmatchedCardTransfers } from './tbsCardPaymentAccounting.js';
 import { inferCreditCardSourceSigns } from './tbsCreditCardStatementSigns.js';
@@ -595,8 +596,8 @@ function TestInvoiceEmailButton() {
   </div>;
 }
 
-const ACCOUNT_TYPE_LABELS = { Asset: 'Assets', Liability: 'Liabilities', Equity: 'Capital', Revenue: 'Income', Expense: 'Expenses' };
-const ACCOUNT_TYPE_ORDER = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense'];
+const ACCOUNT_TYPE_LABELS = { Asset: 'Assets', Liability: 'Liabilities', Equity: 'Capital', Revenue: 'Income', Expense: 'Expenses', 'Other Income': 'Non-Operating Income' };
+const ACCOUNT_TYPE_ORDER = ['Asset', 'Liability', 'Equity', 'Revenue', 'Expense', OTHER_INCOME_TYPE];
 function AccountOptions({ accounts }) {
   return ACCOUNT_TYPE_ORDER.map(t => {
     const rows = accounts.filter(a => a.type === t);
@@ -6532,6 +6533,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   }
 
   const revenueAccts = accounts.filter(a => a.type === 'Revenue');
+  const otherIncomeAccts = accounts.filter(a => a.type === OTHER_INCOME_TYPE);
   const expenseAccts = accounts.filter(a => a.type === 'Expense');
   const assetAccts = accounts.filter(a => a.type === 'Asset');
   const liabilityAccts = reportAccounts.filter(a => a.type === 'Liability');
@@ -6545,14 +6547,18 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
 
   const revenueRows = revenueAccts.map(a => ({ ...a, value: activityInPeriod(a.code, from, to) }));
   const totalRevenue = revenueRows.reduce((s, r) => s + r.value, 0) + invoiceRevenueInPeriod;
+  const otherIncomeRows = otherIncomeAccts.map(a => ({ ...a, value: activityInPeriod(a.code, from, to) }));
+  const totalOtherIncome = otherIncomeRows.reduce((s, r) => s + r.value, 0);
   const expenseRows = expenseAccts.map(a => ({ ...a, value: activityInPeriod(a.code, from, to) }));
   const cogsRows = expenseRows.filter(r => r.isCogs);
   const otherExpenseRows = expenseRows.filter(r => !r.isCogs);
   const totalCogs = cogsRows.reduce((s, r) => s + r.value, 0);
   const totalOtherExpense = otherExpenseRows.reduce((s, r) => s + r.value, 0);
   const totalExpense = totalCogs + totalOtherExpense;
-  const grossProfit = totalRevenue - totalCogs;
-  const netIncome = totalRevenue - totalExpense;
+  const {grossProfit,operatingIncome,netIncome}=pnlWithOtherIncome({
+    sales:totalRevenue,cogs:totalCogs,operatingExpenses:totalOtherExpense,
+    otherIncome:totalOtherIncome,
+  });
 
   const assetRows = assetAccts.map(a => ({ ...a, value: balanceAsOf(a.code, to) }));
   const totalAssets = assetRows.reduce((s, r) => s + r.value, 0);
@@ -6631,7 +6637,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   // Same signed postings, invoice recognition and end date as the existing P&L and BS.
   // Previous period uses an equal count of days; no yearly market benchmark is assumed.
   const priorExecutivePeriod=previousComparablePeriod(from,to);
-  const pnlCodes=new Set([...revenueAccts,...expenseAccts].map(a=>a.code));
+  const pnlCodes=new Set([...revenueAccts,...expenseAccts,...otherIncomeAccts].map(a=>a.code));
   const periodRecordCount=postings.filter(p=>p.date>=from&&p.date<=to&&pnlCodes.has(p.gl)).length
     +invoices.filter(inv=>inv.date>=from&&inv.date<=to).length;
   const priorPostings=priorExecutivePeriod?postings.filter(p=>
@@ -6643,9 +6649,12 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     +priorInvoices.reduce((sum,inv)=>sum+(Number(invoiceRevenueSubtotal(inv))||0),0);
   const priorExpenses=priorPostings.filter(p=>expenseAccts.some(a=>a.code===p.gl))
     .reduce((sum,p)=>sum+(Number(p.amount)||0),0);
+  const priorOtherIncome=priorPostings.filter(p=>otherIncomeAccts.some(a=>a.code===p.gl))
+    .reduce((sum,p)=>sum+(Number(p.amount)||0),0);
   const priorFinancial={
     from:priorExecutivePeriod?.from||'',to:priorExecutivePeriod?.to||'',
-    revenue:priorRevenue,expenses:priorExpenses,netIncome:priorRevenue-priorExpenses,
+    revenue:priorRevenue,expenses:priorExpenses,otherIncome:priorOtherIncome,
+    netIncome:priorRevenue+priorOtherIncome-priorExpenses,
     hasActivity:priorPostings.some(p=>pnlCodes.has(p.gl))||priorInvoices.length>0,
   };
   // Reconstruct each selected comparison range with the exact signed
@@ -6655,25 +6664,28 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     const activity=(codes)=>windowPostings.filter(p=>codes.has(p.gl))
       .reduce((sum,p)=>sum+(Number(p.amount)||0),0);
     const revenueCodes=new Set(revenueAccts.map(a=>a.code));
+    const otherIncomeCodes=new Set(otherIncomeAccts.map(a=>a.code));
     const expenseCodes=new Set(expenseAccts.map(a=>a.code));
     const cogsCodes=new Set(cogsRows.map(a=>a.code));
     const invoiceRecords=invoices.filter(i=>i.date>=rangeFrom&&i.date<=rangeTo);
     const revenue=activity(revenueCodes)+invoiceRecords.reduce((sum,i)=>sum+(Number(invoiceRevenueSubtotal(i))||0),0);
+    const otherIncome=activity(otherIncomeCodes);
     const expenses=activity(expenseCodes);
     const endingCash=cashAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,rangeTo),0);
     const beforeStart=new Date(Date.parse(rangeFrom+'T00:00:00Z')-86400000).toISOString().slice(0,10);
     const startingCash=cashAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,beforeStart),0);
     return {
-      revenue,expenses,netIncome:revenue-expenses,cogs:activity(cogsCodes),hasCogs:cogsRows.length>0,
+      revenue,otherIncome,expenses,netIncome:revenue+otherIncome-expenses,
+      cogs:activity(cogsCodes),hasCogs:cogsRows.length>0,
       cash:endingCash,cashMovement:endingCash-startingCash,
       receivables:tradeReceivableGL?balanceAsOf(tradeReceivableGL,rangeTo):null,
       assets:assetAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,rangeTo),0),
       liabilities:liabilityAccts.reduce((sum,a)=>sum+balanceAsOf(a.code,rangeTo),0),
-      periodRecords:windowPostings.some(p=>revenueCodes.has(p.gl)||expenseCodes.has(p.gl))||invoiceRecords.length>0,
+      periodRecords:windowPostings.some(p=>revenueCodes.has(p.gl)||expenseCodes.has(p.gl)||otherIncomeCodes.has(p.gl))||invoiceRecords.length>0,
     };
   }
   const executiveFinancials={
-    revenue:totalRevenue,cogs:totalCogs,hasCogs:cogsRows.length>0,
+    revenue:totalRevenue,otherIncome:totalOtherIncome,cogs:totalCogs,hasCogs:cogsRows.length>0,
     expenses:totalExpense,netIncome,cash:cfTotalEnding,cashMovement:netCashChange,
     receivables:tradeReceivableGL?balanceAsOf(tradeReceivableGL,to):null,
     liabilities:totalLiabilities,assets:totalAssets,balanceDifference:balanceSheetDifference,
