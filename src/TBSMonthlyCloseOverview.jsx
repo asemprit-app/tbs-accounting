@@ -1,6 +1,10 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
 import {buildCloseOverviewRows,closeOverviewTotals} from './tbsCloseOverview.js';
+import {
+ makeMonthlyCloseOverviewExport,monthlyCloseOverviewCsv,
+ createMonthlyCloseOverviewPdf,monthlyCloseOverviewFilename,validCloseExportMonth,
+} from './tbsMonthlyCloseOverviewExport.js';
 
 const panel={background:'#fff',border:'1px solid #DFE5ED',borderRadius:10,padding:18};
 const input={padding:'9px 11px',borderRadius:6,border:'1px solid #CBD5E1',background:'#fff',color:'#1E293B'};
@@ -35,6 +39,8 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
   const [data,setData]=useState({closes:[],tasks:[],reviews:[],staff:[]});
   const [loading,setLoading]=useState(true);
   const [error,setError]=useState('');
+  const [exportError,setExportError]=useState('');
+  const [loadedMonth,setLoadedMonth]=useState('');
   const [reload,setReload]=useState(0);
   const [search,setSearch]=useState('');
   const [filter,setFilter]=useState('ALL');
@@ -43,7 +49,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
   useEffect(()=>{
     let active=true;
     async function load(){
-      setLoading(true);setError('');
+      setLoading(true);setError('');setExportError('');
       try{
         // RLS permits only authorized TBS staff to read cross-client closes.
         const start=month+'-01';
@@ -65,9 +71,15 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
           tasks.push(...await pageThrough(()=>supabase.from('tbs_close_tasks')
             .select('close_id,task_key,status').in('close_id',ids).order('close_id')));
         }
-        if(active)setData({closes,tasks,reviews,staff:staffResponse.data||[]});
+        if(active){
+          setData({closes,tasks,reviews,staff:staffResponse.data||[]});
+          setLoadedMonth(month);
+        }
       }catch(e){
-        if(active)setError(userMessage(e));
+        if(active){
+          setError(userMessage(e));
+          setLoadedMonth('');
+        }
       }finally{
         if(active)setLoading(false);
       }
@@ -88,6 +100,33 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     const stateDiff=(rank[a.status]??4)-(rank[b.status]??4);
     return stateDiff||a.clientName.localeCompare(b.clientName,'es');
   });
+  // Prevent exports of the previous period during a new period's initial render.
+  // All exports are snapshots of the selected period and current visible filters.
+  const canExport=!loading&&!error&&loadedMonth===month&&validCloseExportMonth(month);
+  function exportReport(type){
+    if(!canExport)return;
+    setExportError('');
+    try{
+      const report=makeMonthlyCloseOverviewExport({
+        month,allRows:rows,visibleRows:visible,staff,search,filter,
+      });
+      const filename=monthlyCloseOverviewFilename(month,type);
+      if(type==='pdf'){
+        createMonthlyCloseOverviewPdf(report).save(filename);
+      }else if(type==='csv'){
+        const contents='\uFEFF'+monthlyCloseOverviewCsv(report);
+        const blob=new Blob([contents],{type:'text/csv;charset=utf-8'});
+        const url=URL.createObjectURL(blob);
+        try{
+          const a=document.createElement('a');
+          a.href=url;a.download=filename;
+          document.body.appendChild(a);a.click();a.remove();
+        }finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      }else throw Error('Formato no admitido.');
+    }catch(e){
+      setExportError('No se pudo generar el reporte: '+userMessage(e));
+    }
+  }
   const cards=[
     {key:'ALL',label:'Total clientes',value:totals.clients},
     {key:'NOT_STARTED',label:'No iniciados',value:totals.notStarted},
@@ -104,13 +143,21 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     </p>
     <div style={{...panel,display:'flex',gap:12,alignItems:'end',justifyContent:'space-between',flexWrap:'wrap',marginBottom:15}}>
       <div>
-        <label style={{fontSize:12,color:'#475569',display:'block',marginBottom:5}}>Mes del cierre</label>
-        <input aria-label="Mes del cierre" style={input} type="month" value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/>
+        <label style={{fontSize:12,color:'#475569',display:'block',marginBottom:5}}>Periodo del reporte (mes de cierre)</label>
+        <input aria-label="Periodo del reporte" style={input} type="month" value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/>
       </div>
       <div style={{fontWeight:700,color:'#17365D',textTransform:'capitalize',fontSize:15}}>{monthLabel(month)}</div>
-      <button style={{...input,cursor:'pointer',fontWeight:600,color:'#17365D'}} disabled={loading} onClick={()=>setReload(v=>v+1)}>Actualizar resumen</button>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
+        <button type="button" style={{...input,cursor:loading?'default':'pointer',fontWeight:600,color:'#17365D'}} disabled={loading} onClick={()=>setReload(v=>v+1)}>Actualizar resumen</button>
+        <button type="button" aria-label="Descargar CFO Overview en PDF" style={{...input,fontWeight:600,cursor:canExport?'pointer':'default',background:canExport?'#17365D':'#94A3B8',color:'#fff'}} disabled={!canExport} onClick={()=>exportReport('pdf')}>Descargar PDF</button>
+        <button type="button" aria-label="Descargar CFO Overview en CSV" style={{...input,fontWeight:600,cursor:canExport?'pointer':'default',background:canExport?'#0F6E56':'#94A3B8',color:'#fff'}} disabled={!canExport} onClick={()=>exportReport('csv')}>Descargar CSV</button>
+      </div>
     </div>
+    <p style={{fontSize:12,color:'#64748B',margin:'-5px 0 15px'}}>
+      PDF y CSV utilizan el mes seleccionado. Los indicadores generales incluyen todos los clientes; el detalle exportado respeta la búsqueda y el filtro de estado visibles. Seleccione «Todos» y borre la búsqueda para exportar el listado completo.
+    </p>
     {error&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>No se pudo cargar el resumen: {error}</div>}
+    {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>}
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10,marginBottom:15}}>
       {cards.map(card=><button type="button" key={card.key} onClick={()=>setFilter(card.key)}
         style={{...panel,display:'flex',flexDirection:'column',gap:5,textAlign:'left',cursor:'pointer',
