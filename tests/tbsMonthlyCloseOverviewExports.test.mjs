@@ -103,5 +103,5 @@ test('CFO Overview screen disables stale-month exports, honors current filters, 
  assert.match(source,/exportReport\('pdf'\)/);
  assert.match(source,/exportReport\('csv'\)/);
  assert.match(source,/disabled=\{!canExport\}/);
- assert.match(source,/\uFEFF/);
+ assert.ok(source.includes(String.raw`\uFEFF`),'CSV download must include an explicit UTF-8 BOM');
 });
