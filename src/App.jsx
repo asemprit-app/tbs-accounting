@@ -1940,7 +1940,8 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   const cards = [
     { label: 'Bank (net recorded)', value: money(summary.cash) },
     { label: 'Open A/R', value: money(summary.arOpen) },
-    { label: 'Revenue this month', value: money(summary.revenueMTD) },
+    { label: 'Sales this month', value: money(summary.revenueMTD) },
+    { label: 'Other Income this month', value: money(summary.otherIncomeMTD) },
     { label: 'Expenses this month', value: money(summary.expensesMTD) },
     { label: 'Net Income this month', value: money(summary.netIncomeMTD) },
     { label: 'Total Sales (YTD)', value: money(summary.salesYTD) },
@@ -1950,7 +1951,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   const byMonth = useMemo(() => {
     const map = {};
     const ensure = m => {
-      if (!map[m]) map[m] = { revenue: 0, expense: 0 };
+      if (!map[m]) map[m] = { revenue: 0, expense: 0, otherIncome:0 };
       return map[m];
     };
 
@@ -1960,6 +1961,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
       const bucket = ensure(m);
       const acct = accounts.find(a => a.code === t.gl);
       if (acct?.type === 'Revenue') bucket.revenue += Number(t.amount) || 0;
+      if (acct?.type === OTHER_INCOME_TYPE) bucket.otherIncome += Number(t.amount)||0;
       if (acct?.type === 'Expense') bucket.expense += -(Number(t.amount) || 0);
     });
 
@@ -1973,6 +1975,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
         const debit = Number(line.debit) || 0;
         const credit = Number(line.credit) || 0;
         if (acct?.type === 'Revenue') bucket.revenue += credit - debit;
+        if (acct?.type === OTHER_INCOME_TYPE) bucket.otherIncome += credit-debit;
         if (acct?.type === 'Expense') bucket.expense += debit - credit;
       });
     });
@@ -1987,8 +1990,9 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   }, [transactions, invoices, journalEntries, invoiceRevenueSubtotal, accounts]);
 
   function downloadCSV() {
-    let csv = 'Month,Revenue,Expenses,Net\n';
-    byMonth.forEach(([m, v]) => { csv += `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${(v.revenue - v.expense).toFixed(2)}\n`; });
+    let csv = 'Month,Sales,Operating and COGS Expenses,Other Income,Net Income\n';
+    byMonth.forEach(([m,v])=>{ csv +=
+      `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${v.otherIncome.toFixed(2)},${(v.revenue+v.otherIncome-v.expense).toFixed(2)}\n`; });
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -2000,7 +2004,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
     <div>
       <h2 style={{ margin: '0 0 6px' }}>Dashboard</h2>
       <div style={{ fontSize: 12.5, color: '#6B7280', marginBottom: 16 }}>
-        Revenue, Expenses and Net Income use the same accounting logic as the P&amp;L, including Journal Entries and excluding Reimbursable Expense invoice lines from Income.
+        Sales exclude Other Income. Net Income includes non-operating income and Journal Entries, and excludes Reimbursable Expense invoice lines from revenue.
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12, marginBottom: 24 }}>
         {cards.map(c => (
@@ -2030,14 +2034,16 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
         <Card style={{ marginBottom: 16 }}>
           <div style={{ height: 240 }}>
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={byMonth.map(([m, v]) => ({ mes: m, Revenue: Number(v.revenue.toFixed(2)), Expenses: Number(v.expense.toFixed(2)) }))}>
+              <BarChart data={byMonth.map(([m, v]) => ({ mes:m, Sales:Number(v.revenue.toFixed(2)),
+                Expenses:Number(v.expense.toFixed(2)), 'Other Income':Number(v.otherIncome.toFixed(2)) }))}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#F0F1F3" />
                 <XAxis dataKey="mes" fontSize={12} />
                 <YAxis fontSize={12} tickFormatter={formatDecimal} />
                 <Tooltip formatter={(v) => money(v)} />
                 <Legend />
-                <Bar dataKey="Revenue" fill="#0F6E56" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Sales" fill="#0F6E56" radius={[4, 4, 0, 0]} />
                 <Bar dataKey="Expenses" fill="#D85A30" radius={[4, 4, 0, 0]} />
+                <Bar dataKey="Other Income" fill="#3C78AC" radius={[4,4,0,0]}/>
               </BarChart>
             </ResponsiveContainer>
           </div>
@@ -2047,7 +2053,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
       <Card>
         <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
-            <th style={{ padding: '6px 4px' }}>Month</th><th style={{ padding: '6px 4px' }}>Revenue</th><th style={{ padding: '6px 4px' }}>Expenses</th><th style={{ padding: '6px 4px' }}>Net</th>
+            <th style={{ padding: '6px 4px' }}>Month</th><th style={{ padding: '6px 4px' }}>Sales</th><th style={{ padding: '6px 4px' }}>Expenses</th><th style={{ padding: '6px 4px' }}>Other Income</th><th style={{ padding: '6px 4px' }}>Net Income</th>
           </tr></thead>
           <tbody>
             {byMonth.map(([m, v]) => (
@@ -2055,7 +2061,8 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
                 <td style={{ padding: '6px 4px' }}>{m}</td>
                 <td style={{ padding: '6px 4px' }}>{money(v.revenue)}</td>
                 <td style={{ padding: '6px 4px' }}>{money(v.expense)}</td>
-                <td style={{ padding: '6px 4px', fontWeight: 600 }}>{money(v.revenue - v.expense)}</td>
+                <td style={{ padding: '6px 4px' }}>{money(v.otherIncome)}</td>
+                <td style={{ padding: '6px 4px', fontWeight: 600 }}>{money(v.revenue+v.otherIncome-v.expense)}</td>
               </tr>
             ))}
           </tbody>
