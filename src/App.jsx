@@ -11493,7 +11493,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
   function openReview(id) {
     setReviewingId(id);
     const r = reconciliations.find(x => x.id === id);
-    setVerified(r?reconciliationReviewState(r).checked:[]);
+    setVerified(r?.status === 'PASS' ? [...(r.verifiedIds || [])] : (r ? reconciliationReviewState(r).checked : []));
     setVerifiedHistory([]);
     setReviewSort({ column: null, dir: 'asc' });
     setReviewFilters({ dateFrom: '', dateTo: '', description: '', amount: '' });
@@ -11617,7 +11617,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                   {presentation.statusLabel}
                 </span></td>
                 <td style={{ padding: '6px 4px', display: 'flex', gap: 6 }}>
-                  {presentation.needsReview && <button onClick={() => openReview(r.id)} style={iconBtn}>Review transactions</button>}
+                  <button onClick={() => openReview(r.id)} style={iconBtn}>{r.status === 'PASS' ? 'View transactions' : 'Review transactions'}</button>
                   <button onClick={() => deleteOne(r.id)} style={iconBtn}><Trash2 size={14} /></button>
                 </td>
               </tr>
@@ -11631,10 +11631,11 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
       {reviewingId && (() => {
         const r = reconciliations.find(x => x.id === reviewingId);
         if (!r) return null;
+        const approvedReadOnly = r.status === 'PASS';
         const reviewState=reconciliationReviewState(r,verified);
         const bookPresentation=reconciliationBookPresentation(r,reviewState);
         const openingBalance=reviewState.openingBalance;
-        const periodTx=reviewState.periodPostings;
+        const periodTx=approvedReadOnly ? currentPeriodPostings(r.gl,r.periodEnd).filter(p=>(r.verifiedIds||[]).includes(p.id)) : reviewState.periodPostings;
         const availableDates = Array.from(new Set(periodTx.map(t => t.date))).sort();
         const filteredPeriodTxUnsorted = periodTx.filter(t => {
           if (reviewFilters.dateFrom && t.date < reviewFilters.dateFrom) return false;
@@ -11656,11 +11657,12 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
         });
         const periodIds = new Set(periodTx.map(t => t.id));
         const currentVerified = verified.filter(id => periodIds.has(id));
+        const missingApprovedCount = approvedReadOnly ? (r.verifiedIds||[]).filter(id=>!periodIds.has(id)).length : 0;
         const verifiedTx = periodTx.filter(t => currentVerified.includes(t.id));
-        const liveLedger = reviewState.clearedBalance;
+        const liveLedger = approvedReadOnly ? Number(r.ledgerBalance) : reviewState.clearedBalance;
         const verifiedDebits = verifiedTx.filter(t => t.amount > 0).reduce((s, t) => s + t.amount, 0);
         const verifiedCredits = verifiedTx.filter(t => t.amount < 0).reduce((s, t) => s + t.amount, 0);
-        const liveDiff = reviewState.difference;
+        const liveDiff = approvedReadOnly ? Number(r.difference) : reviewState.difference;
         const residualGuidance=reconciliationResidualGuidance({
           openingBalance:reviewState.openingBalance,
           clearedBalance:reviewState.clearedBalance,
@@ -11675,10 +11677,12 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
             <Card style={{ width: 900, maxHeight: '85vh', overflow: 'auto' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
-                <div style={{ fontWeight: 600 }}>{accounts.find(a => a.code === r.gl)?.name} — as of {r.periodEnd}</div>
+                <div style={{ fontWeight: 600 }}>{accounts.find(a => a.code === r.gl)?.name} — as of {r.periodEnd}{approvedReadOnly && <span style={{marginLeft:10,color:'#0F6E56',fontSize:12}}>Approved · View only</span>}</div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  <button onClick={undoLastMark} disabled={verifiedHistory.length === 0} style={iconBtn}>Undo</button>
-                  <button onClick={() => { if (window.confirm('Clear all checkmarks for this period and start over?')) { setVerified([]); setVerifiedHistory([]); } }} style={iconBtn}>Reset marks</button>
+                  {!approvedReadOnly && <>
+                    <button onClick={undoLastMark} disabled={verifiedHistory.length === 0} style={iconBtn}>Undo</button>
+                    <button onClick={() => { if (window.confirm('Clear all checkmarks for this period and start over?')) { setVerified([]); setVerifiedHistory([]); } }} style={iconBtn}>Reset marks</button>
+                  </>}
                   <button onClick={() => setReviewingId(null)} style={iconBtn}><X size={14} /></button>
                 </div>
               </div>
@@ -11687,7 +11691,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                 {reviewState.previous && <span>Opening balance: <strong>{money(openingBalance)}</strong></span>}
                 <span>Book (verified only): <strong>{money(liveLedger)}</strong></span>
                 <span style={{ color: Math.abs(liveDiff) < 0.01 ? '#0F6E56' : '#B00020', fontWeight: 600 }}>Difference: {money(liveDiff)}</span>
-                <span style={{ color: '#6B7280' }}>{currentVerified.length} of {periodTx.length} verified · {reviewState.outstandingCount} outstanding</span>
+                <span style={{ color: '#6B7280' }}>{currentVerified.length} of {periodTx.length} verified{!approvedReadOnly && ` · ${reviewState.outstandingCount} outstanding`}</span>
               </div>
               <div style={{ display: 'flex', gap: 20, fontSize: 14, marginBottom: 12 }}>
                 {accounts.find(a => a.code === r.gl)?.type === 'Liability' ? (
@@ -11702,12 +11706,12 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                   </>
                 )}
               </div>
-              <div style={{ fontSize: 13, color: '#6B7280', marginBottom: 10 }}>
+              {approvedReadOnly ? <div style={{fontSize:13,color:'#52647B',marginBottom:10}}>Approved reconciliation — saved verified transactions are shown for reference only. No changes can be made here.{missingApprovedCount>0 && <div role="alert" style={{color:'#92400E',marginTop:6}}>{missingApprovedCount} saved transaction reference(s) are no longer available in the current ledger.</div>}</div> : <div style={{ fontSize: 13, color: '#6B7280', marginBottom: 10 }}>
                 Mark only the transactions appearing on this statement. Unchecked entries are carried forward as outstanding,
                 not included in the cleared balance. A $0.00 difference means the selected transactions balance;
                 use Save balanced review to save their verification and approval. Do not mark outstanding entries just to clear the list.
-              </div>
-              {residualGuidance&&<div role="alert"
+              </div>}
+              {!approvedReadOnly && residualGuidance&&<div role="alert"
                 style={{background:'#FFF8E8',padding:12,marginBottom:12,fontSize:13,
                   borderRadius:6,border:'1px solid #E8C58A',color:'#805500'}}>
                 <strong>Todos los movimientos disponibles están marcados, pero la conciliación todavía no cuadra.</strong>
@@ -11727,7 +11731,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                   No agregue un ajuste solo para forzar el balance.
                 </div>
               </div>}
-              {reviewState.outstandingCount>0 && <div role="note"
+              {!approvedReadOnly && reviewState.outstandingCount>0 && <div role="note"
                 style={{background:bookPresentation.approved?'#F7F8FA':'#FFF8E8',
                   padding:9,marginBottom:10,fontSize:12,borderRadius:6,
                   color:bookPresentation.approved?'#52647B':'#805500'}}>
@@ -11778,7 +11782,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
               <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
                 <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
                   <th style={{ padding: '4px' }}>
-                    <input type="checkbox" checked={filteredPeriodTx.length > 0 && filteredPeriodTx.every(t => currentVerified.includes(t.id))} onChange={() => toggleVerifiedAll(filteredPeriodTx)} />
+                    <input type="checkbox" disabled={approvedReadOnly} checked={filteredPeriodTx.length > 0 && filteredPeriodTx.every(t => currentVerified.includes(t.id))} onChange={() => toggleVerifiedAll(filteredPeriodTx)} />
                   </th>
                   <th style={{ padding: '4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleReviewSort('date')}>Date {reviewSort.column === 'date' ? (reviewSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
                   <th style={{ padding: '4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleReviewSort('description')}>Description {reviewSort.column === 'description' ? (reviewSort.dir === 'asc' ? 'A-Z' : 'Z-A') : ''}</th>
@@ -11788,7 +11792,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                 <tbody>
                   {filteredPeriodTx.map(t => (
                     <tr key={t.id} style={{ borderBottom: '1px solid #F0F1F3', background: currentVerified.includes(t.id) ? '#EAF3DE' : 'transparent' }}>
-                      <td style={{ padding: '4px' }}><input type="checkbox" checked={currentVerified.includes(t.id)} onChange={() => toggleVerified(t.id)} /></td>
+                      <td style={{ padding: '4px' }}><input type="checkbox" disabled={approvedReadOnly} checked={currentVerified.includes(t.id)} onChange={() => toggleVerified(t.id)} /></td>
                       {t.isJE ? (
                         <>
                           <td style={{ padding: '4px' }}>{t.date}</td>
@@ -11798,14 +11802,14 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                         </>
                       ) : (
                         <>
-                          <td style={{ padding: '4px' }}><input type="date" style={{ width: 130 }} value={t.date} onChange={e => editTxDate(t.id, e.target.value)} /></td>
+                          <td style={{ padding: '4px' }}>{approvedReadOnly ? t.date : <input type="date" style={{ width: 130 }} value={t.date} onChange={e => editTxDate(t.id, e.target.value)} />}</td>
                           <td style={{ padding: '4px' }}>{t.description}</td>
-                          <td style={{ padding: '4px' }}><DecimalInput type="number" step="0.01" style={{ width: 100 }} value={t.rawAmount !== undefined ? t.rawAmount : t.amount} onChange={e => editTxAmount(t.id, e.target.value)} /></td>
+                          <td style={{ padding: '4px' }}>{approvedReadOnly ? money(t.rawAmount !== undefined ? t.rawAmount : t.amount) : <DecimalInput type="number" step="0.01" style={{ width: 100 }} value={t.rawAmount !== undefined ? t.rawAmount : t.amount} onChange={e => editTxAmount(t.id, e.target.value)} />}</td>
                           <td style={{ padding: '4px' }}>
-                            <select value={t.sourceGL || ''} onChange={e => editTxAccount(t.id, e.target.value)}>
+                            {approvedReadOnly ? `${t.sourceGL || '—'} — ${accounts.find(a=>a.code===t.sourceGL)?.name || ''}` : <select value={t.sourceGL || ''} onChange={e => editTxAccount(t.id, e.target.value)}>
                               <option value="">—</option>
                               {bankAccounts.map(a => <option key={a.code} value={a.code}>{a.code} — {a.name}</option>)}
-                            </select>
+                            </select>}
                           </td>
                         </>
                       )}
@@ -11816,7 +11820,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
               {periodTx.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No transactions found for this account and period.</div>}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
                 <button onClick={() => setReviewingId(null)} style={iconBtn}>Close</button>
-                <button onClick={() => { refreshReconciliation(r, currentVerified); setReviewingId(null); }} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: 'pointer' }}>{Math.abs(liveDiff)<.01?'Save balanced review':'Save pending review'}</button>
+                {!approvedReadOnly && <button onClick={() => { refreshReconciliation(r, currentVerified); setReviewingId(null); }} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: 'pointer' }}>{Math.abs(liveDiff)<.01?'Save balanced review':'Save pending review'}</button>}
               </div>
             </Card>
           </div>
