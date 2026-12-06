@@ -4621,7 +4621,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
   const [paySourceGL, setPaySourceGL] = useState('');
   const [editingPaymentId, setEditingPaymentId] = useState(null);
   const [payError, setPayError] = useState('');
-  const [filters, setFilters] = useState({ search: '', dateFrom: '', dateTo: '', status: '' });
+  const [filters, setFilters] = useState({ search: '', amount: '', dateFrom: '', dateTo: '', status: '' });
   const [selectedInvoiceIds, setSelectedInvoiceIds] = useState([]);
   const [syncingInvoiceId, setSyncingInvoiceId] = useState(null);
 
@@ -4631,13 +4631,18 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
         const q = filters.search.trim().toUpperCase();
         if (!inv.number.toUpperCase().includes(q) && !inv.client.toUpperCase().includes(q)) return false;
       }
+      if (filters.amount.trim()) {
+        const amountText = filters.amount.trim().replace(/[$,\s]/g, '');
+        const wanted = Number(amountText);
+        if (!amountText || !Number.isFinite(wanted) || !/^\d+(?:\.\d{0,2})?$/.test(amountText) || Math.round(invoiceTotal(inv) * 100) !== Math.round(wanted * 100)) return false;
+      }
       if (filters.dateFrom && inv.date < filters.dateFrom) return false;
       if (filters.dateTo && inv.date > filters.dateTo) return false;
       if (filters.status && inv.status !== filters.status) return false;
       return true;
     });
-  }, [invoices, filters]);
-  const filtersActive = filters.search.trim() || filters.dateFrom || filters.dateTo || filters.status;
+  }, [invoices, filters, invoiceTotal]);
+  const filtersActive = filters.search.trim() || filters.amount.trim() || filters.dateFrom || filters.dateTo || filters.status;
   const monthYearOptions = useMemo(() => {
     const months = new Set();
     invoices.forEach(inv => months.add(inv.date.slice(0, 7)));
@@ -5382,6 +5387,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
             <label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Search (invoice # or customer)</label>
             <input style={{ width: '100%' }} placeholder="E.g. 3133, Bivona's..." value={filters.search} onChange={e => setFilters(f => ({ ...f, search: e.target.value }))} />
           </div>
+          <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Amount (invoice total)</label>
+            <input type="text" inputMode="decimal" style={{ width: 145 }} placeholder="E.g. 125.50" value={filters.amount} onChange={e => setFilters(f => ({ ...f, amount: e.target.value }))} /></div>
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>From</label>
             <input type="date" value={filters.dateFrom} onChange={e => setFilters(f => ({ ...f, dateFrom: e.target.value }))} /></div>
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>To</label>
@@ -5399,7 +5406,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
               {monthYearOptions.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select></div>
           {filtersActive && (
-            <button onClick={() => setFilters({ search: '', dateFrom: '', dateTo: '', status: '' })} style={iconBtn}>Clear filters</button>
+            <button onClick={() => setFilters({ search: '', amount: '', dateFrom: '', dateTo: '', status: '' })} style={iconBtn}>Clear filters</button>
           )}
         </div>
         {filtersActive && (
