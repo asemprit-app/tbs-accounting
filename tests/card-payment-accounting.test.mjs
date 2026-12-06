@@ -152,11 +152,30 @@ test('NSM historical mirrored card feeds routed through wrong third account stil
  assert.equal(sum(postings,'2020'),-7170.68);
  assert.equal(sum(postings,'2010'),0);
 });
-test('matching mislabeled card payments requires explicit same-day evidence and uniqueness',()=>{
+test('matching mislabeled card payments requires explicit nearby-date evidence and uniqueness',()=>{
  const chart=[{code:'1010',type:'Asset'},{code:'2020',type:'Liability'},{code:'3410',type:'Equity'}];
  const b={id:'b',date:'2026-08-05',description:'TELEPAGO VISA BANCO POPULAR',sourceGL:'1010',gl:'3410',amount:-10000};
  const c={id:'c',date:'2026-08-05',description:'SU TELEPAGO ... GRACIAS',sourceGL:'2020',gl:'1010',amount:10000};
- assert.equal(matchMirroredCardPayments([b,{...c,date:'2026-08-06'}],chart).length,0);
+ assert.equal(matchMirroredCardPayments([b,{...c,date:'2026-08-06'}],chart).length,1);
+ assert.equal(matchMirroredCardPayments([b,{...c,date:'2026-08-12'}],chart).length,0);
  assert.equal(matchMirroredCardPayments([{...b,description:'Unrelated expense'},c],chart).length,0);
  assert.equal(matchMirroredCardPayments([b,{...c,id:'c1'},{...c,id:'c2'}],chart).length,0);
+});
+
+test('TBS 1010 card feeds avoid duplicate cash while retaining unsupported payments for review',()=>{
+ const chart=[{code:'1010',type:'Asset'},{code:'2020',type:'Liability'},{code:'2021',type:'Liability'},{code:'2022',type:'Liability'},{code:'2023',type:'Liability'}];
+ const rows=[
+  {id:'b-jan07',date:'2026-01-07',sourceGL:'1010',gl:'2020',amount:-1500,description:'Created Transfer: Payment Thank You-Mobile'},
+  {id:'c-jan07',date:'2026-01-07',sourceGL:'2021',gl:'1010',amount:1500,description:'Payment Thank You-Mobile'},
+  {id:'b-jan09',date:'2026-01-09',sourceGL:'1010',gl:'2020',amount:-2541.08,description:'EFT PMT CHASE CREDIT CRD EPAY XXXXXXXXXXX1597'},
+  {id:'c-jan08',date:'2026-01-08',sourceGL:'2021',gl:'1010',amount:2541.08,description:'Payment Thank You-Mobile'},
+  {id:'b-nov16',date:'2026-11-16',sourceGL:'1010',gl:'2022',amount:-122.95,description:'EFT PMT CAPITAL ONE ONLINE PMT XXXXXXXXXXX4E07'},
+  {id:'c-nov13',date:'2026-11-13',sourceGL:'2023',gl:'1010',amount:122.95,description:'CAPITAL ONE ONLINE PYMT'},
+  {id:'c-unmatched',date:'2026-11-17',sourceGL:'2020',gl:'1010',amount:273.34,description:'Payment Thank You - Web'},
+ ];
+ const {postings,matches}=cardAwareTransactionPostings(rows,chart);
+ assert.equal(matches.length,3);
+ const expectedBank=-1500-2541.08-122.95;
+ assert.ok(Math.abs(sum(postings,'1010')-(expectedBank-273.34))<0.005);
+ assert.equal(postings.some(p=>p.transactionId==='c-unmatched'&&p.gl==='1010'),true,'unmatched category must remain visible for correction, not fabricated away');
 });
