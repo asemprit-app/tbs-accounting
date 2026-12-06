@@ -12,8 +12,10 @@ test('reconciliation review displays cleared balance and outstanding items separ
  assert.match(view,/presentation\.outstandingWarning &&/);
  assert.match(view,/reconciliationOutstandingExplanation/);
  assert.match(view,/money\(presentation\.currentDifference\)/);
- assert.match(view,/presentation\.needsReview &&/);
- assert.match(view,/Review transactions/);
+ assert.match(view,/r\.status === 'PASS' \? 'View transactions' : 'Review transactions'/);
+ assert.match(view,/approvedReadOnly/);
+ assert.match(view,/disabled=\{approvedReadOnly\}/);
+ assert.match(view,/!approvedReadOnly && <button onClick=\{\(\) => \{ refreshReconciliation/);
 });
 test('financial statements surface bank and AR variance in exported and on-screen reports',()=>{
  const start=app.indexOf('function ReportsView('),end=app.indexOf('\nfunction ',start+5);
