@@ -4684,6 +4684,13 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
   const filteredBalance = filteredInvoices.reduce((s, inv) => s + invoiceTotal(inv) - (inv.paid || 0), 0);
 
   const [agingAsOf, setAgingAsOf] = useState(todayStr());
+  function invoiceOutstandingAsOf(inv, cutoff) {
+    if (!inv.date || inv.date > cutoff) return null;
+    return Math.max(0, Math.round((invoiceTotal(inv) - invoicePaidAsOfDate(inv, cutoff)) * 100) / 100);
+  }
+  const filteredBalanceAsOf = filteredInvoices.reduce(
+    (sum, inv) => sum + (invoiceOutstandingAsOf(inv, agingAsOf) || 0), 0
+  );
   function invoiceAgeDays(inv, asOfDate = todayStr()) {
     if (!inv?.date) return 0;
     const invoiceDate = new Date(`${inv.date}T00:00:00Z`);
@@ -4705,7 +4712,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     .map(inv => {
       const total = invoiceTotal(inv);
       const paidAtCutoff = invoicePaidAsOfDate(inv, agingAsOf);
-      const balance = Math.max(0, Math.round((total - paidAtCutoff) * 100) / 100);
+      const balance = invoiceOutstandingAsOf(inv, agingAsOf);
       return { inv, total, paidAtCutoff, balance, days: invoiceAgeDays(inv, agingAsOf), bucket: agingBucket(inv, agingAsOf) };
     })
     .filter(row => row.balance >= 0.01)
@@ -5420,7 +5427,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
           <div style={{ fontSize: 13, color: '#6B7280', marginTop: 10, display: 'flex', gap: 16 }}>
             <span>{filteredInvoices.length} of {invoices.length} invoices</span>
             <span>Total: <strong>{money(filteredTotal)}</strong></span>
-            <span>Outstanding balance: <strong>{money(filteredBalance)}</strong></span>
+            <span>Outstanding now: <strong>{money(filteredBalance)}</strong></span>
+            <span>Outstanding as of {agingAsOf}: <strong>{money(filteredBalanceAsOf)}</strong></span>
           </div>
         )}
       </Card>
@@ -5484,6 +5492,9 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
       )}
 
       <Card>
+        <div style={{fontSize:12,color:'#52647B',marginBottom:10}}>
+          The invoice Status and payment controls reflect today. The historical balance and Aging columns below use the selected Accounts Receivable Aging date ({agingAsOf}).
+        </div>
         <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
@@ -5501,7 +5512,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
               <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleInvSort('date')}>Date {invSort.column === 'date' ? (invSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
               <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleInvSort('subtotal')}>Amount (before withholding) {invSort.column === 'subtotal' ? (invSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
               <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleInvSort('total')}>Total {invSort.column === 'total' ? (invSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
-              <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleInvSort('status')}>Status {invSort.column === 'status' ? (invSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
+              <th style={{ padding: '6px 4px', textAlign: 'right' }}>Balance as of {agingAsOf}</th>
+              <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleInvSort('status')}>Status (current) {invSort.column === 'status' ? (invSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
               <th style={{ padding: '6px 4px' }}>Aging</th>
               <th style={{ padding: '6px 4px' }}>Last payment</th>
               <th style={{ padding: '6px 4px' }}></th>
@@ -5527,11 +5539,14 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
                 <td style={{ padding: '6px 4px' }}>{inv.date}</td>
                 <td style={{ padding: '6px 4px' }}>{money(invoiceSubtotal(inv))}</td>
                 <td style={{ padding: '6px 4px' }}>{money(invoiceTotal(inv))}</td>
+                <td style={{ padding: '6px 4px', textAlign: 'right', fontWeight: 600 }}>
+                  {inv.date <= agingAsOf ? money(invoiceOutstandingAsOf(inv, agingAsOf)) : '—'}
+                </td>
                 <td style={{ padding: '6px 4px' }}>
                   {inv.status}{inv.paid ? ` (${money(inv.paid)} paid)` : ''}
                   {inv.status !== 'Paid' && <div style={{ fontSize: 11, color: '#6B7280' }}>Balance: {money(Math.max(0, invoiceTotal(inv) - (Number(inv.paid) || 0)))}</div>}
                 </td>
-                <td style={{ padding: '6px 4px', fontSize: 13 }}>{inv.status === 'Paid' ? '—' : agingBucket(inv)}</td>
+                <td style={{ padding: '6px 4px', fontSize: 13 }}>{(invoiceOutstandingAsOf(inv, agingAsOf) || 0) > 0.005 ? agingBucket(inv, agingAsOf) : '—'}</td>
                 <td style={{ padding: '6px 4px', fontSize: 13 }}>{lastPaymentDate(inv) || '—'}</td>
                 <td style={{ padding: '6px 4px', display: 'flex', gap: 6 }}>
                   <button onClick={() => onPrint(inv)} style={{ ...iconBtn, display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /> PDF</button>
@@ -5561,7 +5576,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
                 <td colSpan={3} style={{ padding: '6px 4px' }}>Total ({filteredInvoices.length})</td>
                 <td style={{ padding: '6px 4px' }}>{money(filteredSubtotal)}</td>
                 <td style={{ padding: '6px 4px' }}>{money(filteredTotal)}</td>
-                <td colSpan={4} style={{ padding: '6px 4px' }}>Outstanding: {money(filteredBalance)}</td>
+                <td style={{ padding: '6px 4px', textAlign: 'right' }}>{money(filteredBalanceAsOf)}</td>
+                <td colSpan={4} style={{ padding: '6px 4px' }}>Outstanding now: {money(filteredBalance)}</td>
               </tr>
             </tfoot>
           )}
