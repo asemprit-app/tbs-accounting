@@ -9,16 +9,17 @@ const days = date => {
 };
 const isAsset = type => type === 'Asset';
 const isLiability = type => type === 'Liability';
-// A payment can be present in both statement feeds even when an earlier
-// categorization points to a third GL. Match those only on one-to-one evidence:
-// exact cents, same calendar day and explicit payment descriptions on BOTH
-// feeds. This changes reporting postings only, never saved transactions.
+// A bank and credit-card feed can describe the same payment on different
+// settlement dates (typically 1–4 days apart). Match only when both narratives
+// explicitly identify a card payment, the amount matches exactly, and the
+// pairing is unique (verified by matchMirroredCardPayments below). A mistaken
+// counterpart GL on one feed must not duplicate bank/card postings in Reports.
 const identifiedBankCardPayment = description =>
-  /(?:telepago|(?:visa|mastercard|credit.?card|tarjeta|card).{0,25}(?:pago|payment|pmt)|(?:pago|payment|pmt).{0,25}(?:visa|mastercard|credit.?card|tarjeta|card))/i.test(String(description || ''));
+  /(?:telepago|created transfer:\\s*payment thank you|(?:visa|mastercard|credit[\\s-]*(?:card|crd)|tarjeta|card|capital\\s*one|chase).{0,35}(?:pago|payment|pmt|pymt|epay)|(?:pago|payment|pmt|pymt|epay).{0,35}(?:visa|mastercard|credit[\\s-]*(?:card|crd)|tarjeta|card|capital\\s*one|chase))/i.test(String(description || ''));
 const identifiedCardReceipt = description =>
-  /(?:telepago|payment received|thank you|gracias|card payment)/i.test(String(description || ''));
+  /(?:telepago|payment received|thank you|gracias|card payment|capital\\s*one.{0,25}(?:pmt|pymt|payment))/i.test(String(description || ''));
 export function isIdentifiedMirroredPayment(bank, card) {
-  return days(bank.date) === days(card.date) &&
+  return Math.abs(days(bank.date) - days(card.date)) <= 5 &&
     identifiedBankCardPayment(bank.description) &&
     identifiedCardReceipt(card.description);
 }
