@@ -15,9 +15,9 @@ const isLiability = type => type === 'Liability';
 // pairing is unique (verified by matchMirroredCardPayments below). A mistaken
 // counterpart GL on one feed must not duplicate bank/card postings in Reports.
 const identifiedBankCardPayment = description =>
-  /(?:telepago|created transfer:\\s*payment thank you|(?:visa|mastercard|credit[\\s-]*(?:card|crd)|tarjeta|card|capital\\s*one|chase).{0,35}(?:pago|payment|pmt|pymt|epay)|(?:pago|payment|pmt|pymt|epay).{0,35}(?:visa|mastercard|credit[\\s-]*(?:card|crd)|tarjeta|card|capital\\s*one|chase))/i.test(String(description || ''));
+  /(?:telepago|created transfer:\s*payment thank you|(?:visa|mastercard|credit[\s-]*(?:card|crd)|tarjeta|card|capital\s*one|chase).{0,35}(?:pago|payment|pmt|pymt|epay)|(?:pago|payment|pmt|pymt|epay).{0,35}(?:visa|mastercard|credit[\s-]*(?:card|crd)|tarjeta|card|capital\s*one|chase))/i.test(String(description || ''));
 const identifiedCardReceipt = description =>
-  /(?:telepago|payment received|thank you|gracias|card payment|capital\\s*one.{0,25}(?:pmt|pymt|payment))/i.test(String(description || ''));
+  /(?:telepago|payment received|thank you|gracias|card payment|capital\s*one.{0,25}(?:pmt|pymt|payment))/i.test(String(description || ''));
 export function isIdentifiedMirroredPayment(bank, card) {
   return Math.abs(days(bank.date) - days(card.date)) <= 5 &&
     identifiedBankCardPayment(bank.description) &&
