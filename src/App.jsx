@@ -4683,22 +4683,34 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
   const filteredSubtotal = filteredInvoices.reduce((s, inv) => s + invoiceSubtotal(inv), 0);
   const filteredBalance = filteredInvoices.reduce((s, inv) => s + invoiceTotal(inv) - (inv.paid || 0), 0);
 
-  function invoiceAgeDays(inv) {
+  const [agingAsOf, setAgingAsOf] = useState(todayStr());
+  function invoiceAgeDays(inv, asOfDate = todayStr()) {
     if (!inv?.date) return 0;
-    const invoiceDate = new Date(`${inv.date}T00:00:00`);
-    const today = new Date(`${todayStr()}T00:00:00`);
-    const diff = Math.floor((today - invoiceDate) / 86400000);
-    return Math.max(0, diff);
+    const invoiceDate = new Date(`${inv.date}T00:00:00Z`);
+    const cutoff = new Date(`${asOfDate}T00:00:00Z`);
+    return Math.max(0, Math.round((cutoff - invoiceDate) / 86400000));
   }
 
-  function agingBucket(inv) {
-    const days = invoiceAgeDays(inv);
+  function agingBucket(inv, asOfDate = todayStr()) {
+    const days = invoiceAgeDays(inv, asOfDate);
     if (days <= 30) return '30 days or less';
     if (days <= 60) return '31–60 days';
     if (days <= 90) return '61–90 days';
     return '91+ days';
   }
 
+  // Aging is a historical snapshot: later payments cannot reduce a prior period.
+  const agingRows = useMemo(() => invoices
+    .filter(inv => inv.date && inv.date <= agingAsOf)
+    .map(inv => {
+      const total = invoiceTotal(inv);
+      const paidAtCutoff = invoicePaidAsOfDate(inv, agingAsOf);
+      const balance = Math.max(0, Math.round((total - paidAtCutoff) * 100) / 100);
+      return { inv, total, paidAtCutoff, balance, days: invoiceAgeDays(inv, agingAsOf), bucket: agingBucket(inv, agingAsOf) };
+    })
+    .filter(row => row.balance >= 0.01)
+    .sort((a, b) => a.inv.date.localeCompare(b.inv.date) || a.inv.number.localeCompare(b.inv.number)),
+    [invoices, invoiceTotal, agingAsOf]);
   const agingSummary = useMemo(() => {
     const buckets = {
       '30 days or less': { count: 0, balance: 0 },
@@ -4706,17 +4718,12 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
       '61–90 days': { count: 0, balance: 0 },
       '91+ days': { count: 0, balance: 0 },
     };
-
-    invoices.forEach(inv => {
-      const balance = Math.max(0, invoiceTotal(inv) - (Number(inv.paid) || 0));
-      if (balance <= 0) return;
-      const bucket = agingBucket(inv);
-      buckets[bucket].count += 1;
-      buckets[bucket].balance += balance;
+    agingRows.forEach(row => {
+      buckets[row.bucket].count += 1;
+      buckets[row.bucket].balance += row.balance;
     });
-
     return buckets;
-  }, [invoices]);
+  }, [agingRows]);
 
   function lastPaymentDate(inv) {
     const payments = Array.isArray(inv.payments) ? inv.payments : [];
@@ -5419,7 +5426,16 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
       </Card>
 
       <Card style={{ marginBottom: 16 }}>
-        <div style={{ fontWeight: 700, marginBottom: 10 }}>Accounts Receivable Aging</div>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', flexWrap: 'wrap', gap: 12, marginBottom: 12 }}>
+          <div>
+            <div style={{ fontWeight: 700 }}>Accounts Receivable Aging</div>
+            <div style={{ fontSize: 12, color: '#6B7280' }}>Outstanding invoices as of the selected date, based on payments received by that date.</div>
+          </div>
+          <div>
+            <label htmlFor="aging-as-of" style={{ fontSize: 12, display: 'block', color: '#6B7280' }}>As of date</label>
+            <input id="aging-as-of" type="date" value={agingAsOf} onChange={e => setAgingAsOf(e.target.value)} />
+          </div>
+        </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(150px, 1fr))', gap: 10 }}>
           {['30 days or less', '31–60 days', '61–90 days', '91+ days'].map(bucket => (
             <div key={bucket} style={{ border: '1px solid #E2E5E9', borderRadius: 8, padding: 12, background: '#FAFBFC' }}>
@@ -5429,6 +5445,28 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
             </div>
           ))}
         </div>
+        <div style={{ marginTop: 12, fontSize: 13, fontWeight: 700 }}>Open at {agingAsOf}: {agingRows.length} invoices · {money(agingRows.reduce((sum, row) => sum + row.balance, 0))}</div>
+        <div style={{ overflowX: 'auto', marginTop: 8 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <thead><tr style={{ borderBottom: '1px solid #E2E5E9', textAlign: 'left', color: '#6B7280' }}>
+              <th style={{ padding: 7 }}>Invoice</th><th style={{ padding: 7 }}>Customer</th><th style={{ padding: 7 }}>Invoice date</th>
+              <th style={{ padding: 7, textAlign: 'right' }}>Total</th><th style={{ padding: 7, textAlign: 'right' }}>Paid by cutoff</th>
+              <th style={{ padding: 7, textAlign: 'right' }}>Outstanding as of</th><th style={{ padding: 7 }}>Aging</th>
+            </tr></thead>
+            <tbody>
+              {agingRows.map(({inv,total,paidAtCutoff,balance,bucket}) => (
+                <tr key={inv.id} style={{ borderBottom: '1px solid #F0F1F3' }}>
+                  <td style={{ padding: 7 }}>{inv.number}</td><td style={{ padding: 7 }}>{inv.client}</td><td style={{ padding: 7 }}>{inv.date}</td>
+                  <td style={{ padding: 7, textAlign: 'right' }}>{money(total)}</td>
+                  <td style={{ padding: 7, textAlign: 'right' }}>{money(paidAtCutoff)}</td>
+                  <td style={{ padding: 7, textAlign: 'right', fontWeight: 600 }}>{money(balance)}</td><td style={{ padding: 7 }}>{bucket}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {agingRows.length === 0 && <div style={{ padding: 10, fontSize: 13, color: '#6B7280' }}>No outstanding invoices as of this date.</div>}
+        </div>
+        <div style={{ fontSize: 11, color: '#64748B', marginTop: 8 }}>Undated legacy payments, if any, are treated as previously paid because their payment dates are unavailable.</div>
       </Card>
 
       {selectedUnpaidInvoices.length > 0 && (
