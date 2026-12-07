@@ -38,6 +38,7 @@ import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from '
 import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting, INVOICE_WITHHOLDING_GL, INVOICE_WITHHOLDING_ACCOUNT, invoiceWithholdingEntries, INVOICE_REIMBURSEMENT_GL, INVOICE_REIMBURSEMENT_ACCOUNT, invoiceReimbursableEntries } from './tbsAccountsReceivable.js';
 import { productsServicesBilledAnalytics } from './tbsProductsServicesAnalytics.js';
 import ProductsBillingPanel from './tbsProductsBillingPanel.jsx';
+import { visibleClientsForUser, canSeeTbsClient } from './tbsPrivateClientAccess.js';
 import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
 import { journalEntryBalance } from './tbsJournalBalance.js';
 import { serviceExpenseAccountCode, serviceReimbursementAccountCode } from './tbsServiceExpenseAccount.js';
@@ -891,15 +892,18 @@ export default function App() {
         setProfile(data);
         if (data.role === 'staff') {
           const { data: cl } = await supabase.from('clients').select('*').order('name');
-          setClients(cl || []);
-          if (cl && cl.length) {
+          const permittedClients = visibleClientsForUser(cl, session.user.id);
+          setClients(permittedClients);
+          if (permittedClients.length) {
             const savedId = window.localStorage.getItem('tbs_last_client_id');
-            const savedClient = savedId && cl.find(c => c.id === savedId);
-            const defaultClient = savedClient || cl.find(c => c.name === 'Twelve Business Strategies') || cl[0];
+            const savedClient = savedId && permittedClients.find(c => c.id === savedId);
+            const defaultClient = savedClient || permittedClients.find(c => c.name === 'Twelve Business Strategies') || permittedClients[0];
             setSelectedClientId(defaultClient.id);
+          } else {
+            setSelectedClientId(null);
           }
         } else {
-          setSelectedClientId(data.client_id);
+          setSelectedClientId(canSeeTbsClient(data.client_id, session.user.id) ? data.client_id : null);
         }
       }
     })();
