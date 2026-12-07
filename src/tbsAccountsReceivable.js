@@ -58,6 +58,44 @@ export function invoiceWithholdingEntries(invoices = []) {
   });
 }
 
+
+export const INVOICE_REIMBURSEMENT_GL = '1150';
+export const INVOICE_REIMBURSEMENT_ACCOUNT = {
+  code: INVOICE_REIMBURSEMENT_GL,
+  name: 'Reimbursable Expenses Receivable',
+  type: 'Asset',
+  isCogs: false,
+};
+
+// A reimbursable invoice line is a collection of costs advanced on behalf of
+// the customer, not sales revenue. On billing, A/R increases for the full net
+// invoice, while the advanced-cost receivable 1150 is credited for the
+// reimbursable portion. This is a derived reporting posting, not a new JE;
+// historical invoices respect their own issue dates.
+export function invoiceReimbursableAmount(inv) {
+  const lines = Array.isArray(inv?.lines) ? inv.lines : [];
+  const amount = lines
+    .filter(l => l?.lineType === 'reimbursable')
+    .reduce((sum, l) => sum + numeric(l.qty) * numeric(l.rate), 0);
+  return Math.round(amount * 100) / 100;
+}
+
+export function invoiceReimbursableEntries(invoices = []) {
+  return invoices.flatMap(inv => {
+    if (!inv?.date) return [];
+    const reimbursable = invoiceReimbursableAmount(inv);
+    if (Math.abs(reimbursable) < 0.005) return [];
+    return [{
+      id: `invoice-reimbursable-${inv.id || `${inv.date}-${inv.number || ''}`}`,
+      date: inv.date,
+      gl: INVOICE_REIMBURSEMENT_GL,
+      amount: -reimbursable,
+      source: 'Invoice Reimbursable Expense',
+      description: `Advance recovery — Invoice ${inv.number || ''} — ${inv.client || ''}`,
+    }];
+  });
+}
+
 export function invoicePaidAsOfDate(inv, asOfDate) {
   const payments = Array.isArray(inv?.payments) ? inv.payments : [];
   const sumPayments = payments.reduce((sum, p) => sum + numeric(p.amount), 0);
