@@ -16,6 +16,48 @@ const numeric = value => {
   return Number.isFinite(n) ? n : 0;
 };
 
+
+export const INVOICE_WITHHOLDING_GL = '1350';
+export const INVOICE_WITHHOLDING_ACCOUNT = {
+  code: INVOICE_WITHHOLDING_GL,
+  name: 'Prepaid Income Tax',
+  type: 'Asset',
+  isCogs: false,
+};
+
+// Tax withholding reduces the invoice's cash/A/R amount, but it is not a
+// reduction of gross service revenue. The withheld amount is a tax-credit
+// asset from the issue date, including on historical reports. It stays in 1350
+// until a separately recorded tax-credit application settles it.
+export function invoiceWithholdingAmount(inv) {
+  if (!inv?.retention) return 0;
+  const lines = Array.isArray(inv.lines) ? inv.lines : [];
+  const eligibleBase = lines
+    .filter(l => l.applyRetention !== false)
+    .reduce((sum, l) => sum + numeric(l.qty) * numeric(l.rate), 0);
+  const withholding = (inv.retentionMode || 'percent') === 'amount'
+    ? numeric(inv.retentionAmount)
+    : eligibleBase * numeric(inv.retentionPct) / 100;
+  // Round each invoice's withholding independently to the currency cent.
+  return Math.max(0, Math.round(withholding * 100) / 100);
+}
+
+export function invoiceWithholdingEntries(invoices = []) {
+  return invoices.flatMap(inv => {
+    if (!inv?.date) return [];
+    const amount = invoiceWithholdingAmount(inv);
+    if (amount <= 0) return [];
+    return [{
+      id: `invoice-withholding-${inv.id || `${inv.date}-${inv.number || ''}`}`,
+      date: inv.date,
+      gl: INVOICE_WITHHOLDING_GL,
+      amount,
+      source: 'Invoice Withholding',
+      description: `Withholding tax — Invoice ${inv.number || ''} — ${inv.client || ''}`,
+    }];
+  });
+}
+
 export function invoicePaidAsOfDate(inv, asOfDate) {
   const payments = Array.isArray(inv?.payments) ? inv.payments : [];
   const sumPayments = payments.reduce((sum, p) => sum + numeric(p.amount), 0);
