@@ -4454,7 +4454,7 @@ function ProductsView({ products, setProducts, invoices = [] }) {
     <div>
       <h2 style={{ margin: '0 0 16px' }}>Products & Services</h2>
       <ProductsBillingPanel products={products} invoices={invoices} />
-      <Card style={{ marginBottom: 20 }>
+      <Card style={{ marginBottom: 20 }}>
         <div style={{ fontWeight: 600, marginBottom: 10 }}>Add product or service</div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Name</label>
