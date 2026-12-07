@@ -37,6 +37,7 @@ import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosi
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
 import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting, INVOICE_WITHHOLDING_GL, INVOICE_WITHHOLDING_ACCOUNT, invoiceWithholdingEntries } from './tbsAccountsReceivable.js';
 import { productsServicesBilledAnalytics } from './tbsProductsServicesAnalytics.js';
+import ProductsBillingPanel from './tbsProductsBillingPanel.jsx';
 import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
 import { journalEntryBalance } from './tbsJournalBalance.js';
 import { serviceExpenseAccountCode, serviceReimbursementAccountCode } from './tbsServiceExpenseAccount.js';
@@ -4410,7 +4411,7 @@ function ServiceReceiptModal({ service, employees, businessName, logoDataUri, se
   );
 }
 
-function ProductsView({ products, setProducts }) {
+function ProductsView({ products, setProducts, invoices = [] }) {
   const [form, setForm] = useState({ name: '', description: '', price: '' });
   const [error, setError] = useState('');
   const [editingId, setEditingId] = useState(null);
@@ -4452,7 +4453,8 @@ function ProductsView({ products, setProducts }) {
   return (
     <div>
       <h2 style={{ margin: '0 0 16px' }}>Products & Services</h2>
-      <Card style={{ marginBottom: 20 }}>
+      <ProductsBillingPanel products={products} invoices={invoices} />
+      <Card style={{ marginBottom: 20 }>
         <div style={{ fontWeight: 600, marginBottom: 10 }}>Add product or service</div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Name</label>
