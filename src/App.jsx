@@ -35,7 +35,7 @@ import TBSRetentionsView from './TBSRetentionsView.jsx';
 import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields } from './tbsCheckPrintOptions.js';
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
-import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting } from './tbsAccountsReceivable.js';
+import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting, INVOICE_WITHHOLDING_GL, INVOICE_WITHHOLDING_ACCOUNT, invoiceWithholdingEntries } from './tbsAccountsReceivable.js';
 import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
 import { journalEntryBalance } from './tbsJournalBalance.js';
 import { serviceExpenseAccountCode, serviceReimbursementAccountCode } from './tbsServiceExpenseAccount.js';
@@ -5286,7 +5286,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
               <input type="checkbox" checked={form.retention} onChange={e => setForm(f => ({ ...f, retention: e.target.checked }))} />
               Apply withholding
             </label>
-            {form.retention && <span style={{ fontSize: 11.5, color: '#6B7280' }}>Eligible base: {money(invoiceRetentionBase(form))}</span>}
+            {form.retention && <span style={{ fontSize: 11.5, color: '#6B7280' }}>Eligible base: {money(invoiceRetentionBase(form))} · Withholding recognized as Asset 1350 – Prepaid Income Tax</span>}
             {form.retention && (
               <>
                 <select
@@ -6568,10 +6568,17 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
 
   const creditLiabilityPostings=useMemo(()=>
     customerCreditLiabilityPostings(transactions,invoices),[transactions,invoices]);
-  const reportAccounts=useMemo(()=>(
-    creditLiabilityPostings.length && !accounts.some(a=>a.code===CUSTOMER_CREDITS_GL)
-      ? [...accounts,CUSTOMER_CREDITS_ACCOUNT] : accounts
-  ),[accounts,creditLiabilityPostings.length]);
+  const withholdingPostings=useMemo(()=>
+    invoiceWithholdingEntries(invoices),[invoices]);
+  // Missing default account codes must not cause the tax-credit asset to
+  // disappear from the Balance Sheet. Existing Chart of Accounts rows win.
+  const reportAccounts=useMemo(()=>[
+    ...accounts,
+    ...(creditLiabilityPostings.length && !accounts.some(a=>a.code===CUSTOMER_CREDITS_GL)
+      ? [CUSTOMER_CREDITS_ACCOUNT] : []),
+    ...(withholdingPostings.length && !accounts.some(a=>a.code===INVOICE_WITHHOLDING_GL)
+      ? [INVOICE_WITHHOLDING_ACCOUNT] : []),
+  ],[accounts,creditLiabilityPostings.length,withholdingPostings.length]);
 
   const postings = useMemo(() => {
     const list = transactionPostings
@@ -6587,6 +6594,9 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     // Issued invoices debit A/R. Payments credit A/R, including those allocated
     // to several invoices from a SINGLE bank deposit. Do not manufacture bank rows.
     list.push(...invoiceReceivableEntries(invoices, invoiceTotal, tradeReceivableGL));
+    // The amount withheld is a tax-credit asset, not an expense or a reduction
+    // in gross sales. One dated 1350 debit per invoice, with no duplicate JE.
+    list.push(...withholdingPostings);
     // Customer advances are liabilities until applied to invoices. The bank
     // source entry already contains the full original deposit.
     list.push(...creditLiabilityPostings);
@@ -6601,7 +6611,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       });
     });
     return list;
-  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL, creditLiabilityPostings]);
+  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL, creditLiabilityPostings, withholdingPostings]);
 
   function balanceAsOf(gl, asOfDate) {
     return postings.filter(p => p.gl === gl && p.date <= asOfDate).reduce((s, p) => s + p.amount, 0);
@@ -6613,7 +6623,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
   const revenueAccts = accounts.filter(a => a.type === 'Revenue');
   const otherIncomeAccts = accounts.filter(a => a.type === OTHER_INCOME_TYPE);
   const expenseAccts = accounts.filter(a => a.type === 'Expense');
-  const assetAccts = accounts.filter(a => a.type === 'Asset');
+  const assetAccts = reportAccounts.filter(a => a.type === 'Asset');
   const liabilityAccts = reportAccounts.filter(a => a.type === 'Liability');
   const equityAccts = accounts.filter(a => a.type === 'Equity');
   const cashAccts = assetAccts.filter(a => /banc|bppr|cash|efectivo|caja/i.test(a.name));
