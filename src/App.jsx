@@ -36,6 +36,7 @@ import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields }
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
 import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting, INVOICE_WITHHOLDING_GL, INVOICE_WITHHOLDING_ACCOUNT, invoiceWithholdingEntries } from './tbsAccountsReceivable.js';
+import { productsServicesBilledAnalytics } from './tbsProductsServicesAnalytics.js';
 import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
 import { journalEntryBalance } from './tbsJournalBalance.js';
 import { serviceExpenseAccountCode, serviceReimbursementAccountCode } from './tbsServiceExpenseAccount.js';
@@ -1664,7 +1665,7 @@ async function fetchAllRows(table, clientId, orderCol) {
           />
         )}
         {!portalLimited && tab === 'products' && (
-          <ProductsView products={products} setProducts={setProducts} />
+          <ProductsView products={products} setProducts={setProducts} invoices={invoices} />
         )}
         {isStaff && tab === 'retentions' && (
           <TBSRetentionsView clientId={clientId} businessName={businessName} services={services}
@@ -4923,6 +4924,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     setForm(f => {
       const lines = f.lines.slice();
       lines[i] = { ...lines[i], [field]: val };
+      if (field === 'desc') delete lines[i].productId; // A manually changed label is no longer a confirmed catalog selection.
       return { ...f, lines };
     });
   }
@@ -4932,6 +4934,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
       lines[i] = {
         ...lines[i],
         lineType,
+        ...(lineType === 'reimbursable' ? { productId: null } : {}),
         applyRetention: lineType === 'reimbursable' ? false : true,
         applyIvu: lineType === 'reimbursable' ? false : true,
       };
@@ -5246,7 +5249,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
                 <div style={{ flex: 1, minWidth: 220 }}>
                   <label style={{ fontSize: 11, color: '#6B7280', display: 'block' }}>Description</label>
                   <ProductSearchSelect value={l.desc} onChange={v => updateLine(i, 'desc', v)}
-                    onPick={p => setForm(f => { const lines = f.lines.slice(); lines[i] = { ...lines[i], desc: p.description ? `${p.name} — ${p.description}` : p.name, rate: p.price }; return { ...f, lines }; })}
+                    onPick={p => setForm(f => { const lines = f.lines.slice(); lines[i] = { ...lines[i], productId: p.id, desc: p.description ? `${p.name} — ${p.description}` : p.name, rate: p.price }; return { ...f, lines }; })}
                     products={products} />
                 </div>
                 <div><label style={{ fontSize: 11, color: '#6B7280', display: 'block' }}>Qty.</label>
