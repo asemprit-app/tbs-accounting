@@ -35,7 +35,7 @@ import TBSRetentionsView from './TBSRetentionsView.jsx';
 import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields } from './tbsCheckPrintOptions.js';
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
-import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting, INVOICE_WITHHOLDING_GL, INVOICE_WITHHOLDING_ACCOUNT, invoiceWithholdingEntries } from './tbsAccountsReceivable.js';
+import { findTradeReceivableCode, invoicePaidAsOfDate, invoiceReceivableEntries, linkedInvoiceTransactionIds, arBankCategoryPosting, INVOICE_WITHHOLDING_GL, INVOICE_WITHHOLDING_ACCOUNT, invoiceWithholdingEntries, INVOICE_REIMBURSEMENT_GL, INVOICE_REIMBURSEMENT_ACCOUNT, invoiceReimbursableEntries } from './tbsAccountsReceivable.js';
 import { productsServicesBilledAnalytics } from './tbsProductsServicesAnalytics.js';
 import ProductsBillingPanel from './tbsProductsBillingPanel.jsx';
 import { creditDepositAllocations, customerCreditBalances, customerCreditLiabilityPostings, customerAllocationAmounts, CUSTOMER_CREDITS_ACCOUNT, CUSTOMER_CREDITS_GL } from './tbsCustomerCredits.js';
@@ -6575,6 +6575,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     customerCreditLiabilityPostings(transactions,invoices),[transactions,invoices]);
   const withholdingPostings=useMemo(()=>
     invoiceWithholdingEntries(invoices),[invoices]);
+  const invoicedReimbursementPostings=useMemo(()=>
+    invoiceReimbursableEntries(invoices),[invoices]);
   // Missing default account codes must not cause the tax-credit asset to
   // disappear from the Balance Sheet. Existing Chart of Accounts rows win.
   const reportAccounts=useMemo(()=>[
@@ -6583,7 +6585,9 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       ? [CUSTOMER_CREDITS_ACCOUNT] : []),
     ...(withholdingPostings.length && !accounts.some(a=>a.code===INVOICE_WITHHOLDING_GL)
       ? [INVOICE_WITHHOLDING_ACCOUNT] : []),
-  ],[accounts,creditLiabilityPostings.length,withholdingPostings.length]);
+    ...(invoicedReimbursementPostings.length && !accounts.some(a=>a.code===INVOICE_REIMBURSEMENT_GL)
+      ? [INVOICE_REIMBURSEMENT_ACCOUNT] : []),
+  ],[accounts,creditLiabilityPostings.length,withholdingPostings.length,invoicedReimbursementPostings.length]);
 
   const postings = useMemo(() => {
     const list = transactionPostings
@@ -6602,6 +6606,9 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     // The amount withheld is a tax-credit asset, not an expense or a reduction
     // in gross sales. One dated 1350 debit per invoice, with no duplicate JE.
     list.push(...withholdingPostings);
+    // An invoiced reimbursement is recovery of an advance, not sales revenue.
+    // Its A/R debit is already in invoiceReceivableEntries; credit asset 1150.
+    list.push(...invoicedReimbursementPostings);
     // Customer advances are liabilities until applied to invoices. The bank
     // source entry already contains the full original deposit.
     list.push(...creditLiabilityPostings);
@@ -6616,7 +6623,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
       });
     });
     return list;
-  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL, creditLiabilityPostings, withholdingPostings]);
+  }, [transactionPostings, transactions, journalEntries, accounts, invoices, invoiceTotal, tradeReceivableGL, creditLiabilityPostings, withholdingPostings, invoicedReimbursementPostings]);
 
   function balanceAsOf(gl, asOfDate) {
     return postings.filter(p => p.gl === gl && p.date <= asOfDate).reduce((s, p) => s + p.amount, 0);
