@@ -1674,7 +1674,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         )}
         {isStaff && tab === 'retentions' && (
           <TBSRetentionsView clientId={clientId} businessName={businessName} services={services}
-            payrollRuns={payrollRuns} payrollLines={payrollLines} />
+            employees={employees} payrollRuns={payrollRuns} payrollLines={payrollLines} />
         )}
         {tab === 'services' && (
           <ServicesView clientId={selectedClientId} services={services} setServices={setServices} employees={employees}
