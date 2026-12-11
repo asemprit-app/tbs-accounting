@@ -3,6 +3,7 @@ import {supabase} from './supabaseClient';
 import {RETENTION_CATEGORIES,ASSESSMENT_CATEGORIES,FICA_DETAIL_GROUPS,FICA_ROLLUP_LABELS,retentionDisplayRows,retentionBalances,validPeriod,asMoney,cents,payrollGrossByPeriod,retentionPivot} from './tbsRetentionLedger.js';
 import TBSRetentionMatrix from './TBSRetentionMatrix.jsx';
 import TBSRetentionManualBases from './TBSRetentionManualBases.jsx';
+import TBSEmployeeRetentions from './TBSEmployeeRetentions.jsx';
 import {buildRetentionMatrix,PAYMENT_FORM_GROUPS,PAYMENT_GROUPS} from './tbsRetentionControlMatrix.js';
 
 const fmt=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -16,7 +17,7 @@ const cell={borderBottom:'1px solid #E9EDF2',padding:'8px 7px',textAlign:'left'}
 const label={fontSize:12,color:'#475569',display:'block',marginBottom:4};
 const catLabel=id=>FICA_ROLLUP_LABELS[id]||RETENTION_CATEGORIES.find(c=>c.id===id)?.label||id;
 
-export default function RetentionsView({clientId,services,payrollRuns,payrollLines,businessName}) {
+export default function RetentionsView({clientId,services,payrollRuns,payrollLines,employees=[],businessName}) {
   const [payments,setPayments]=useState([]);
   const [manualEntries,setManualEntries]=useState([]);
   const [assessments,setAssessments]=useState([]);
@@ -349,6 +350,8 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
           <div style={{fontSize:21,fontWeight:700,color,marginTop:7}}>{value}</div>
         </div>)}
       </div>
+      <TBSEmployeeRetentions key={clientId} clientId={clientId} employees={employees}
+        payrollRuns={payrollRuns} payrollLines={payrollLines} businessName={businessName} />
       <TBSRetentionMatrix services={services} payrollRuns={payrollRuns}
         payrollLines={payrollLines} assessments={assessments} payments={payments}
         manualEntries={manualEntries} onRecordPayment={selectPaymentPeriod} />
