@@ -17,7 +17,7 @@ const svc=[
     retention_amount:30,ivu_amount_override:0,reimbursement:0,invoice_number:'I-3'},
   {id:'s4',client_id:cid,resource_type:'employee',status:'FINAL',
     employee_name:'Consultor B',service_date:'2026-11-10',gross_override:200,
-    retention_amount:20},
+    retention_amount:20,ivu_pct:11.5,ivu_amount_override:25},
   {id:'s5',client_id:cid,resource_type:'service_provider',status:'DRAFT',
     employee_name:'Draft supplier',service_date:'2026-11-13',gross_override:1000,retention_amount:100},
   {id:'s6',client_id:cid,resource_type:'service_provider',status:'FINAL',
@@ -26,15 +26,15 @@ const svc=[
     employee_name:'Foreign client',service_date:'2026-11-15',gross_override:300,retention_amount:30},
 ];
 
-test('supplier selector includes only FINAL retained service providers in the current client',()=>{
+test('selector includes FINAL retained suppliers and Services employees in the current client',()=>{
  const v=supplierRetentionDetails(svc,{clientId:cid});
- assert.equal(v.finalizedRetainedRecords,3);
- assert.equal(v.recordCount,3);
- assert.equal(v.supplierCount,2);
- assert.equal(v.suppliers.length,2);
+ assert.equal(v.finalizedRetainedRecords,4);
+ assert.equal(v.recordCount,4);
+ assert.equal(v.supplierCount,3);
+ assert.equal(v.suppliers.length,3);
  assert.deepEqual(v.periods,['2026-11','2026-10']);
- assert.equal(v.totals.retained,185);
- assert.equal(v.totals.gross,1810);
+ assert.equal(v.totals.retained,205);
+ assert.equal(v.totals.gross,2010);
  assert.equal(v.lines.some(x=>x.supplierName==='Foreign client'),false);
 });
 test('normalized supplier names group historic spelling and aggregate details',()=>{
@@ -62,15 +62,25 @@ test('period filter respects service date and calculates gross, withholding, IVU
  assert.equal(v.totals.net,528.65);
  assert.equal(v.monthlyRows[0].period,'2026-11');
 });
-test('service employees, DRAFT services and zero retention do not contaminate supplier totals',()=>{
+test('employees and suppliers remain separate; DRAFT and zero retention remain excluded',()=>{
  const v=supplierRetentionDetails(svc,{clientId:cid,period:'2026-11'});
- assert.equal(v.recordCount,2);
- assert.equal(v.totals.retained,85);
- assert.equal(v.totals.gross,810);
+ assert.equal(v.recordCount,3);
+ assert.equal(v.totals.retained,105);
+ assert.equal(v.totals.gross,1010);
+ const employee=supplierRetentionDetails(svc,{clientId:cid,resourceType:'employee'});
+ assert.equal(employee.recordCount,1);
+ assert.equal(employee.totals.retained,20);
+ assert.equal(employee.totals.ivu,0);
+ assert.equal(employee.totals.net,180);
+ const provider=supplierRetentionDetails(svc,{clientId:cid,resourceType:'service_provider'});
+ assert.equal(provider.recordCount,3);
+ assert.equal(provider.totals.retained,185);
+ assert.notEqual(employee.lines[0].supplierId,provider.lines.find(x=>x.supplierName==='Consultor B').supplierId);
+ assert.equal(supplierRetentionDetails(svc,{clientId:cid,supplierId:employee.lines[0].supplierId}).recordCount,1);
  const none=supplierRetentionDetails(svc,{clientId:cid,supplierId:'not-present'});
  assert.equal(none.lines.length,0);
  assert.equal(none.supplierCount,0);
- assert.equal(none.suppliers.length,2);
+ assert.equal(none.suppliers.length,3);
 });
 test('Retentions shows supplier and employee selectors and preserves consolidated ledger',()=>{
  const view=readFileSync(new URL('../src/TBSRetentionsView.jsx',import.meta.url),'utf8');
@@ -81,5 +91,5 @@ test('Retentions shows supplier and employee selectors and preserves consolidate
  assert.match(view,/<TBSRetentionMatrix services=\{services\}/);
  assert.match(panel,/Seleccionar suplidor para retenciones/);
  assert.match(panel,/Exportar detalle CSV/);
- assert.match(panel,/supplierRetentionDetails\(services,\{clientId,supplierId,period\}\)/);
+ assert.match(panel,/supplierRetentionDetails\(services,\{clientId,supplierId,period,resourceType\}\)/);
 });
