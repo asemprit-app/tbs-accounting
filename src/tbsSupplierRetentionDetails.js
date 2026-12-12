@@ -1,4 +1,4 @@
-// Read-only contractor withholding detail for the selected client workspace.
+// Read-only supplier and Services employee withholding detail for the selected client workspace.
 // Totals use the same FINAL Services and retentionAmount data as the Retentions
 // company-wide ledger; remittances are not allocated to individual suppliers.
 const cents = amount => Math.round((Number(amount)||0)*100);
@@ -29,7 +29,7 @@ function amountsOf(s){
   const hasIvuOverride=(s.ivuAmountOverride ?? s.ivu_amount_override) !== null &&
     (s.ivuAmountOverride ?? s.ivu_amount_override) !== undefined &&
     (s.ivuAmountOverride ?? s.ivu_amount_override) !== '';
-  const ivu=hasIvuOverride
+  const ivu=resourceOf(s)==='employee'?0:hasIvuOverride
     ? cents(s.ivuAmountOverride??s.ivu_amount_override)
     : Math.round(gross*(Number(s.ivuPct??s.ivu_pct)||0)/100);
   const reimbursement=cents(s.reimbursement);
@@ -43,24 +43,27 @@ export function supplierRetentionDetails(services=[],filters={}){
   const rows=[];
   for(const s of services||[]){
     if(clientId && s.client_id && s.client_id!==clientId)continue;
-    if(s.status!=='FINAL'||resourceOf(s)==='employee')continue;
+    if(s.status!=='FINAL')continue;
     const date=dateOf(s);
     if(!validDate(date)||retentionOf(s)<=0)continue;
     const supplierName=supplierOf(s)||'Sin suplidor identificado';
-    const supplierId=keyOf(supplierName);
+    const resourceType=resourceOf(s)==='employee'?'employee':'service_provider';
+    const supplierId=resourceType==='employee'?'employee:'+keyOf(supplierName):keyOf(supplierName);
     rows.push({
-      id:txt(s.id),supplierId,supplierName,
+      id:txt(s.id),supplierId,supplierName,resourceType,
       date,period:date.slice(0,7),invoiceNumber:txt(s.invoiceNumber||s.invoice_number),
       ...amountsOf(s),
     });
   }
-  const options=[...new Map(rows.map(r=>[r.supplierId,{id:r.supplierId,name:r.supplierName}])).values()]
+  const options=[...new Map(rows.map(r=>[r.supplierId,{id:r.supplierId,name:r.supplierName,resourceType:r.resourceType}])).values()]
     .sort((a,b)=>a.name.localeCompare(b.name,'es'));
   const periods=[...new Set(rows.map(r=>r.period))].sort().reverse();
   const selectedSupplier=txt(filters.supplierId);
   const selectedPeriod=txt(filters.period);
+  const selectedType=txt(filters.resourceType);
   const detail=rows.filter(r=>(!selectedSupplier||selectedSupplier==='all'||r.supplierId===selectedSupplier)
-    && (!selectedPeriod||selectedPeriod==='all'||r.period===selectedPeriod))
+    && (!selectedPeriod||selectedPeriod==='all'||r.period===selectedPeriod)
+    && (!selectedType||selectedType==='all'||r.resourceType===selectedType))
     .sort((a,b)=>b.date.localeCompare(a.date)||a.supplierName.localeCompare(b.supplierName,'es')||a.id.localeCompare(b.id));
   const bySupplier=new Map(),byMonth=new Map();
   for(const r of detail){
@@ -70,7 +73,7 @@ export function supplierRetentionDetails(services=[],filters={}){
     byMonth.get(r.period).push(r);
   }
   const supplierRows=[...bySupplier].map(([supplierId,items])=>({
-    supplierId,supplierName:items[0].supplierName,records:items.length,...sumFields(items),
+    supplierId,supplierName:items[0].supplierName,resourceType:items[0].resourceType,records:items.length,...sumFields(items),
   })).sort((a,b)=>a.supplierName.localeCompare(b.supplierName,'es'));
   const monthlyRows=[...byMonth].map(([period,items])=>({
     period,records:items.length,suppliers:new Set(items.map(r=>r.supplierId)).size,...sumFields(items),
