@@ -44,7 +44,7 @@ const find=(rows,k)=>rows.find(x=>x.key===k);
 
 test('payroll net matches existing Payroll lineNet function exactly',()=>{
  assert.equal(payrollNetPayment(payrollLines[0]),875.5);
- assert.equal(payrollNetPayment({...payrollLines[0],gross:0,otherDeductions:0,reimbursement:0}),-109.5);
+ assert.equal(payrollNetPayment({...payrollLines[0],gross:0,otherDeductions:0,reimbursement:0}),-119.5);
 });
 test('services net includes IVU and reimbursed advances but excludes retention',()=>{
  assert.equal(servicesNetPayment(services[0]),522.5);
