@@ -33,7 +33,7 @@ import TBSStaffPasswordSetup from './TBSStaffPasswordSetup.jsx';
 import { isSupervisor } from './tbsStaffPermissions.js';
 import TBSRetentionsView from './TBSRetentionsView.jsx';
 import {TRANSACTION_PAGE_SIZE_OPTIONS, transactionPageModel} from './tbsTransactionPagination.js';
-import TBSPaymentVerificationPanel from './TBSPaymentVerificationPanel.jsx';
+import TBSPaymentVerificationPanel, {confirmOperationalCheck} from './TBSPaymentVerificationPanel.jsx';
 import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields } from './tbsCheckPrintOptions.js';
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
@@ -4009,6 +4009,7 @@ function ServicesView({ clientId, services, setServices, employees, businessName
             amount={serviceCalc(s).netPay}
             memo={`Services — ${s.date}`}
             voucherDetail={serviceCheckVoucher(s, serviceCalc(s))}
+            paymentControl={{scope:'SERVICES',services,keys:['SERVICES|'+s.id]}}
             onClose={() => setCheckServiceId(null)}
           />
         );
@@ -4057,6 +4058,7 @@ function ConsolidatedServiceCheckModal({ clientId, services, businessName, onClo
       amount={check.amount}
       memo={check.memo}
       voucherDetail={check.voucherDetail}
+      paymentControl={{scope:'SERVICES',services,keys:selected.map(s=>'SERVICES|'+s.id)}}
       onClose={()=>setCheckReady(false)}
     />;
   }
@@ -8445,7 +8447,9 @@ function amountToWords(value) {
   return `${whole(n)} and ${String(cents).padStart(2, '0')}/100 Dollars`;
 }
 
-function CheckPrintModal({ businessName, clientId, payee, defaultDate, amount, memo, voucherDetail, bulkChecks = null, onClose }) {
+function CheckPrintModal({ businessName, clientId, payee, defaultDate, amount, memo, voucherDetail, bulkChecks = null, paymentControl = null, onClose }) {
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const paymentCheckLock = useRef(false);
   const isBulk = Array.isArray(bulkChecks);
   const allChecks = isBulk ? bulkChecks : [{ id: 'individual-check', payee, amount, memo, voucherDetail }];
   const [selectedCheckIds, setSelectedCheckIds] = useState(() => allChecks.map(c => c.id));
@@ -8727,11 +8731,19 @@ function CheckPrintModal({ businessName, clientId, payee, defaultDate, amount, m
     return !validationError;
   }
 
-  function printCheck() {
+  async function printCheck() {
+    if (paymentCheckLock.current) return;
     if (!selectedChecks.length) { setMicrError('Select at least one payroll check.'); return; }
     // Custom prints payee, numeric amount, memo and date onto preprinted check stock.
     // It never prints MICR or bank/check numbers and therefore requires none of those fields.
     if (!isCustomPrint && !validateMicrBeforePrint()) return;
+    if (paymentControl) {
+      paymentCheckLock.current=true; setCheckingPayment(true);
+      try {
+        const keys=isBulk?selectedChecks.map(c=>paymentControl.scope+'|'+c.id):paymentControl.keys;
+        if (!await confirmOperationalCheck({...paymentControl,clientId,keys,paymentDate:checkDate})) return;
+      } finally {paymentCheckLock.current=false;setCheckingPayment(false);}
+    }
     window.print();
   }
 
@@ -8808,7 +8820,7 @@ function CheckPrintModal({ businessName, clientId, payee, defaultDate, amount, m
               </div>}
             </div>
             <div style={{ display: 'flex', gap: 8 }}>
-              <button onClick={printCheck} style={{ ...iconBtn, padding: '7px 12px' }}><Printer size={14} /> Print Check</button>
+              <button onClick={printCheck} disabled={checkingPayment} style={{ ...iconBtn, padding: '7px 12px' }}><Printer size={14} /> Print Check</button>
               <button onClick={onClose} style={iconBtn}><X size={14} /></button>
             </div>
           </div>
@@ -10162,7 +10174,7 @@ function PayrollView({ clientId, employees, setEmployees, payrollRuns, setPayrol
         return React.createElement(CheckPrintModal, {
           clientId, businessName, payee: checks[0]?.payee || 'Employee',
           defaultDate: run.payDate, amount: checks[0]?.amount || 0, memo,
-          bulkChecks: checks, onClose: () => setBulkCheckRunId(null)
+          bulkChecks: checks, paymentControl:{scope:'PAYROLL',payrollRuns,payrollLines,employees}, onClose: () => setBulkCheckRunId(null)
         });
       })()}
     </div>
@@ -10859,6 +10871,7 @@ function PayrollRunDetail({ clientId, runId, payrollRuns, setPayrollRuns, payrol
             amount={lineNet(line)}
             memo={`Payroll ${run.periodStart} to ${run.periodEnd}`}
             voucherDetail={payrollCheckVoucher(line, run, lineTotalHours(line))}
+            paymentControl={{scope:'PAYROLL',payrollRuns,payrollLines,employees,keys:['PAYROLL|'+line.id]}}
             onClose={() => setCheckLineId(null)}
           />
         );
