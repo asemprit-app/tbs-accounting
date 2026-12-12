@@ -7,26 +7,24 @@
 function activeChecks(entry, filters = {}, search = '', isJournal = false, reconciledIds = new Set(),
                       pendingReconciliationIds = new Set(), pendingReviewIds = []) {
   const checks = [];
-  if (filters.gl) {
-    const gl = filters.gl;
-    if (isJournal && gl.startsWith('__uncat')) {
-      checks.push(false);
-    } else if (gl === '__uncat__') {
-      checks.push(!entry.gl);
-    } else if (gl === '__uncat_income__') {
-      checks.push(!entry.gl && Number(entry.amount) >= 0);
-    } else if (gl === '__uncat_expense__') {
-      checks.push(!entry.gl && Number(entry.amount) < 0);
-    } else {
-      checks.push(entry.gl === gl);
-    }
+  const values = value => (Array.isArray(value) ? value : [value]).filter(Boolean);
+  const categories = values(filters.gl);
+  const sources = values(filters.sourceGL);
+  const statuses = values(filters.status);
+  if (categories.length) {
+    checks.push(categories.some(gl => {
+      if (isJournal && gl.startsWith('__uncat')) return false;
+      if (gl === '__uncat__') return !entry.gl;
+      if (gl === '__uncat_income__') return !entry.gl && Number(entry.amount) >= 0;
+      if (gl === '__uncat_expense__') return !entry.gl && Number(entry.amount) < 0;
+      return entry.gl === gl;
+    }));
   }
-  if (filters.sourceGL) {
-    checks.push(!isJournal && (filters.sourceGL === '__unassigned__'
-      ? !entry.sourceGL : entry.sourceGL === filters.sourceGL));
+  if (sources.length) {
+    checks.push(!isJournal && sources.some(gl => gl === '__unassigned__' ? !entry.sourceGL : entry.sourceGL === gl));
   }
-  if (filters.status) {
-    checks.push(!isJournal && entry.status === filters.status);
+  if (statuses.length) {
+    checks.push(!isJournal && statuses.includes(entry.status));
   }
   if (String(filters.amount ?? '').trim()) {
     const requested = Number(filters.amount);
