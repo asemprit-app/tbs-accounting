@@ -32,6 +32,7 @@ import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.j
 import TBSStaffPasswordSetup from './TBSStaffPasswordSetup.jsx';
 import { isSupervisor } from './tbsStaffPermissions.js';
 import TBSRetentionsView from './TBSRetentionsView.jsx';
+import {TRANSACTION_PAGE_SIZE_OPTIONS, transactionPageModel} from './tbsTransactionPagination.js';
 import TBSPaymentVerificationPanel from './TBSPaymentVerificationPanel.jsx';
 import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields } from './tbsCheckPrintOptions.js';
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
@@ -2191,13 +2192,20 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       .sort((a, b) => a.date.localeCompare(b.date));
   }, [filteredTransactions, journalEntryRows, showJournalEntries]);
   const [page, setPage] = useState(1);
-  const PAGE_SIZE = 50;
-  const totalPages = Math.max(1, Math.ceil(combinedRows.length / PAGE_SIZE));
+  const [rowsPerPage, setRowsPerPage] = useState(50);
+  const {pageSize: PAGE_SIZE,totalPages,firstVisible,lastVisible} =
+    transactionPageModel(combinedRows.length,page,rowsPerPage);
   const pagedRows = useMemo(() => {
     const reversed = combinedRows.slice().reverse();
     const start = (page - 1) * PAGE_SIZE;
     return reversed.slice(start, start + PAGE_SIZE);
-  }, [combinedRows, page]);
+  }, [combinedRows, page, PAGE_SIZE]);
+  function changeRowsPerPage(e) {
+    const requested = e.target.value;
+    setRowsPerPage(requested === 'all' ? 'all' : Number(requested));
+    setPage(1);
+    setSelected([]); // Avoid hidden/off-page bulk selections after resizing.
+  }
   const pageTransactionIds=transactionPageSelectionIds(pagedRows);
   // Changes to a filter must not leave hidden rows selected for bulk edits.
   useEffect(() => { setPage(1); setSelected([]); }, [filters, search, matchMode, showJournalEntries]);
@@ -2988,6 +2996,23 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       )}
 
       <Card>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',
+          gap:12,flexWrap:'wrap',marginBottom:12}}>
+          <span style={{fontSize:13,color:'#6B7280'}}>
+            {combinedRows.length} transacciones en el filtro
+          </span>
+          <label style={{display:'flex',alignItems:'center',gap:8,fontSize:13,color:'#475569'}}>
+            Transacciones por página
+            <select aria-label="Transacciones por página" value={rowsPerPage}
+              onChange={changeRowsPerPage}
+              style={{padding:'7px 9px',border:'1px solid #CBD5E1',borderRadius:6,
+                background:'#fff',color:'#17365D'}}>
+              {TRANSACTION_PAGE_SIZE_OPTIONS.map(size=>
+                <option key={size} value={size}>{size === 'all' ? 'Todas (puede tardar)' : size}</option>
+              )}
+            </select>
+          </label>
+        </div>
         <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
@@ -3081,7 +3106,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
         {combinedRows.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>{transactions.length === 0 ? 'No transactions yet. Add the first one above.' : 'No transactions match these filters.'}</div>}
         {combinedRows.length > 0 && (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, fontSize: 14 }}>
-            <span style={{ color: '#6B7280' }}>{combinedRows.length} total — page {page} of {totalPages}</span>
+            <span style={{ color: '#6B7280' }}>
+              {firstVisible}–{lastVisible} de {combinedRows.length} transacciones — página {page} de {totalPages}
+            </span>
             <div style={{ display: 'flex', gap: 6 }}>
               <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1} style={iconBtn}>Previous</button>
               <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages} style={iconBtn}>Next</button>
