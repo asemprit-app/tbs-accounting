@@ -351,7 +351,7 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
           <div style={{fontSize:21,fontWeight:700,color,marginTop:7}}>{value}</div>
         </div>)}
       </div>
-      <TBSEmployeeRetentions key={clientId+'-employees'} clientId={clientId} employees={employees}
+      <TBSEmployeeRetentions key={clientId} clientId={clientId} employees={employees}
         payrollRuns={payrollRuns} payrollLines={payrollLines} businessName={businessName} />
       <TBSSupplierRetentions key={clientId+'-suppliers'} clientId={clientId}
         services={services} businessName={businessName} />
