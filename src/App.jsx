@@ -32,6 +32,7 @@ import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.j
 import TBSStaffPasswordSetup from './TBSStaffPasswordSetup.jsx';
 import { isSupervisor } from './tbsStaffPermissions.js';
 import TBSRetentionsView from './TBSRetentionsView.jsx';
+import TBSPaymentVerificationPanel from './TBSPaymentVerificationPanel.jsx';
 import { shouldPrintCheckNumber, shouldPrintMicrLine, validateCheckPrintFields } from './tbsCheckPrintOptions.js';
 import { CUSTOM_CHECK_FIELDS, defaultCustomCheckPositions, updateCustomCheckPosition, normalizeCustomCheckPositions, formatCustomCheckDate } from './tbsCustomCheckLayout.js';
 import { payrollCheckVoucher, serviceCheckVoucher, customCheckStubSlots } from './tbsCheckVoucher.js';
@@ -3575,6 +3576,9 @@ function ServicesView({ clientId, services, setServices, employees, businessName
           <button onClick={() => setShowRegister(true)} style={{ ...iconBtn, display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /> Receipt Register</button>
         </div>
       </div>
+      <TBSPaymentVerificationPanel key={clientId+'-services-audit'}
+        clientId={clientId} businessName={businessName} scope="SERVICES"
+        services={services} initiallyOpen={false} />
 
       <Card style={{ marginBottom: 16 }}>
         <div style={{ fontWeight: 600, marginBottom: 9 }}>Payment Period Filter</div>
@@ -10046,6 +10050,10 @@ function PayrollView({ clientId, employees, setEmployees, payrollRuns, setPayrol
         </div>
       </div>
 
+      <TBSPaymentVerificationPanel key={clientId+'-payroll-audit'}
+        clientId={clientId} businessName={businessName} scope="PAYROLL"
+        payrollRuns={payrollRuns} payrollLines={payrollLines} employees={employees}
+        initiallyOpen={false} />
       {subTab === 'employees' && <EmployeesTab employees={employees} setEmployees={setEmployees} />}
       {subTab === 'leave' && <LeaveTrackingView
         employees={employees}
