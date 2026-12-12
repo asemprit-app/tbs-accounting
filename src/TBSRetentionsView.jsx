@@ -4,6 +4,7 @@ import {RETENTION_CATEGORIES,ASSESSMENT_CATEGORIES,FICA_DETAIL_GROUPS,FICA_ROLLU
 import TBSRetentionMatrix from './TBSRetentionMatrix.jsx';
 import TBSRetentionManualBases from './TBSRetentionManualBases.jsx';
 import TBSEmployeeRetentions from './TBSEmployeeRetentions.jsx';
+import TBSSupplierRetentions from './TBSSupplierRetentions.jsx';
 import {buildRetentionMatrix,PAYMENT_FORM_GROUPS,PAYMENT_GROUPS} from './tbsRetentionControlMatrix.js';
 
 const fmt=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -350,8 +351,10 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
           <div style={{fontSize:21,fontWeight:700,color,marginTop:7}}>{value}</div>
         </div>)}
       </div>
-      <TBSEmployeeRetentions key={clientId} clientId={clientId} employees={employees}
+      <TBSEmployeeRetentions key={clientId+'-employees'} clientId={clientId} employees={employees}
         payrollRuns={payrollRuns} payrollLines={payrollLines} businessName={businessName} />
+      <TBSSupplierRetentions key={clientId+'-suppliers'} clientId={clientId}
+        services={services} businessName={businessName} />
       <TBSRetentionMatrix services={services} payrollRuns={payrollRuns}
         payrollLines={payrollLines} assessments={assessments} payments={payments}
         manualEntries={manualEntries} onRecordPayment={selectPaymentPeriod} />
