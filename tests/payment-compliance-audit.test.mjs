@@ -104,14 +104,14 @@ test('a prior remittance 5 months behind payment is a warning, not assumed illeg
  assert.equal(find(r,'RETENTION|old').state,'REVIEW');
  assert.match(find(r,'RETENTION|old').alerts.join(' '),/cuatro meses/);
 });
-test('Retentions and Payroll/Services all surface reusable audit control',()=>{
+test('Operational payment control appears only in Payroll and Services',()=>{
  const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
  const view=readFileSync(new URL('../src/TBSRetentionsView.jsx',import.meta.url),'utf8');
  const panel=readFileSync(new URL('../src/TBSPaymentVerificationPanel.jsx',import.meta.url),'utf8');
  assert.match(app,/<TBSPaymentVerificationPanel key=\{clientId\+'-payroll-audit'\}/);
  assert.match(app,/<TBSPaymentVerificationPanel key=\{clientId\+'-services-audit'\}/);
- assert.match(view,/<TBSPaymentVerificationPanel key=\{clientId\+'-audit'\}/);
+ assert.doesNotMatch(view,/<TBSPaymentVerificationPanel/);
  assert.match(panel,/tbs_payment_certifications/);
  assert.match(panel,/verification_status/);
- assert.match(panel,/onRetentionPaymentUpdated/);
+ assert.match(app,/await confirmOperationalCheck/);
 });
