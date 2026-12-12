@@ -5,7 +5,6 @@ import TBSRetentionMatrix from './TBSRetentionMatrix.jsx';
 import TBSRetentionManualBases from './TBSRetentionManualBases.jsx';
 import TBSEmployeeRetentions from './TBSEmployeeRetentions.jsx';
 import TBSSupplierRetentions from './TBSSupplierRetentions.jsx';
-import TBSPaymentVerificationPanel from './TBSPaymentVerificationPanel.jsx';
 import {buildRetentionMatrix,PAYMENT_FORM_GROUPS,PAYMENT_GROUPS} from './tbsRetentionControlMatrix.js';
 
 const fmt=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -352,12 +351,6 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
           <div style={{fontSize:21,fontWeight:700,color,marginTop:7}}>{value}</div>
         </div>)}
       </div>
-      <TBSPaymentVerificationPanel key={clientId+'-audit'} clientId={clientId}
-        businessName={businessName} scope="ALL"
-        payrollRuns={payrollRuns} payrollLines={payrollLines} employees={employees}
-        services={services} retentionPayments={payments} assessments={assessments}
-        onRetentionPaymentUpdated={updated=>setPayments(prev=>prev.map(p=>
-          p.id===updated.id?{...updated,amount:Number(updated.amount)||0}:p))} />
       <TBSEmployeeRetentions key={clientId} clientId={clientId} employees={employees}
         payrollRuns={payrollRuns} payrollLines={payrollLines} businessName={businessName} />
       <TBSSupplierRetentions key={clientId+'-suppliers'} clientId={clientId}
