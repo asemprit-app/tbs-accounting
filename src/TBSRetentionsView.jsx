@@ -5,6 +5,7 @@ import TBSRetentionMatrix from './TBSRetentionMatrix.jsx';
 import TBSRetentionManualBases from './TBSRetentionManualBases.jsx';
 import TBSEmployeeRetentions from './TBSEmployeeRetentions.jsx';
 import TBSSupplierRetentions from './TBSSupplierRetentions.jsx';
+import TBSPaymentVerificationPanel from './TBSPaymentVerificationPanel.jsx';
 import {buildRetentionMatrix,PAYMENT_FORM_GROUPS,PAYMENT_GROUPS} from './tbsRetentionControlMatrix.js';
 
 const fmt=n=>Number(n||0).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -45,7 +46,7 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
     (async()=>{
       const [paymentResult,assessmentResult,manualResult]=await Promise.all([
         supabase.from('retention_payments')
-          .select('id,client_id,category,tax_period,paid_date,amount,reference,notes,created_at')
+          .select('id,client_id,category,tax_period,paid_date,amount,reference,notes,created_at,verification_status,verification_reference,verification_note,verified_at,verified_by')
           .eq('client_id',clientId).order('paid_date',{ascending:false}),
         supabase.from('retention_assessments')
           .select('id,client_id,category,tax_period,amount,due_date,reference,notes,created_at')
@@ -351,6 +352,12 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
           <div style={{fontSize:21,fontWeight:700,color,marginTop:7}}>{value}</div>
         </div>)}
       </div>
+      <TBSPaymentVerificationPanel key={clientId+'-audit'} clientId={clientId}
+        businessName={businessName} scope="ALL"
+        payrollRuns={payrollRuns} payrollLines={payrollLines} employees={employees}
+        services={services} retentionPayments={payments} assessments={assessments}
+        onRetentionPaymentUpdated={updated=>setPayments(prev=>prev.map(p=>
+          p.id===updated.id?{...updated,amount:Number(updated.amount)||0}:p))} />
       <TBSEmployeeRetentions key={clientId} clientId={clientId} employees={employees}
         payrollRuns={payrollRuns} payrollLines={payrollLines} businessName={businessName} />
       <TBSSupplierRetentions key={clientId+'-suppliers'} clientId={clientId}
