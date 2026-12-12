@@ -2081,6 +2081,52 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
   );
 }
 
+function transactionFilterAccountOptions(accounts) {
+  return ACCOUNT_TYPE_ORDER.flatMap(type => accounts.filter(a => a.type === type)
+    .map(a => ({value:a.code,label:`${a.code} — ${a.name}`,group:ACCOUNT_TYPE_LABELS[type]})));
+}
+
+function TransactionMultiFilter({label,values,onChange,options}) {
+  const [open,setOpen]=useState(false);
+  const [query,setQuery]=useState('');
+  const ref=useRef(null);
+  const selected=new Set(values);
+  const visible=options.filter(o => (o.label+' '+(o.group||'')).toLowerCase().includes(query.trim().toLowerCase()));
+  useEffect(()=>{
+    if(!open)return;
+    function outside(e){if(ref.current&&!ref.current.contains(e.target)){setOpen(false);setQuery('');}}
+    function keydown(e){if(e.key==='Escape'){setOpen(false);setQuery('');ref.current?.querySelector('button')?.focus();}}
+    document.addEventListener('mousedown',outside);
+    document.addEventListener('keydown',keydown);
+    return ()=>{document.removeEventListener('mousedown',outside);document.removeEventListener('keydown',keydown);};
+  },[open]);
+  function toggle(value){onChange(selected.has(value)?values.filter(v=>v!==value):[...values,value]);}
+  const caption=values.length===0?'All':values.length===1?(options.find(o=>o.value===values[0])?.label||values[0]):values.length+' selected';
+  return <div ref={ref} style={{position:'relative',minWidth:130,maxWidth:210}}>
+    <label style={{fontSize:13,color:'#6B7280',display:'block'}}>{label}</label>
+    <button type="button" aria-label={label+' filter: '+caption} aria-expanded={open}
+      onClick={()=>{setOpen(!open);setQuery('');}}
+      style={{width:'100%',minHeight:34,border:'1px solid #CBD5E1',borderRadius:6,background:'#fff',padding:'6px 9px',textAlign:'left',cursor:'pointer',display:'flex',alignItems:'center',gap:8}}>
+      <span title={caption} style={{flex:1,overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{caption}</span><span aria-hidden="true">▾</span>
+    </button>
+    {open&&<div role="group" aria-label={label+' options'} style={{position:'absolute',top:'100%',left:0,zIndex:100,minWidth:210,width:'max-content',maxWidth:'min(320px, 80vw)',background:'#fff',border:'1px solid #CBD5E1',borderRadius:8,boxShadow:'0 6px 20px #0002',padding:8,marginTop:4}}>
+      {options.length>5&&<input aria-label={'Search '+label} placeholder={'Search '+label+'...'} value={query} onChange={e=>setQuery(e.target.value)} style={{width:'100%',boxSizing:'border-box',marginBottom:6}} />}
+      <div style={{display:'flex',gap:8,flexWrap:'wrap',marginBottom:6}}>
+        <button type="button" onClick={()=>onChange([])} style={{fontSize:12}}>Clear / All</button>
+        <button type="button" disabled={!visible.length} onClick={()=>onChange([...new Set([...values,...visible.map(o=>o.value)])])} style={{fontSize:12}}>Select shown</button>
+      </div>
+      <div style={{maxHeight:240,overflowY:'auto'}}>
+        {visible.map(o=><label key={o.value} style={{display:'flex',alignItems:'center',gap:7,padding:'5px 2px',cursor:'pointer',fontSize:13}}>
+          <input type="checkbox" checked={selected.has(o.value)} onChange={()=>toggle(o.value)} />
+          <span>{o.label}</span>
+        </label>)}
+        {!visible.length&&<span style={{fontSize:12,color:'#6B7280'}}>No matching options</span>}
+      </div>
+      <button type="button" onClick={()=>{setOpen(false);setQuery('');}} style={{marginTop:6,width:'100%',fontSize:12}}>Done</button>
+    </div>}
+  </div>;
+}
+
 function TransactionsView({ transactions, setTransactions, confirmTransactionImpact, confirmBulkTransactionImpact, rules, setRules, glName, accounts, invoices, setInvoices, invoiceTotal, customers=[], dismissedSuggestions, setDismissedSuggestions, journalEntries, reconciliations, setReconciliations, pendingReviewIds, setReconcilingVerified }) {
   const cardSourceSigns = useMemo(() => inferCreditCardSourceSigns(accounts,transactions,journalEntries,reconciliations),[accounts,transactions,journalEntries,reconciliations]);
   const [form, setForm] = useState({ date: todayStr(), description: '', amount: '', sourceGL: '' });
@@ -2101,7 +2147,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   const [linkedPaymentError, setLinkedPaymentError] = useState('');
   const [importSource, setImportSource] = useState('bank');
   const [importCardGL, setImportCardGL] = useState('');
-  const [filters, setFilters] = useState({ dateFrom: '', dateTo: '', gl: '', sourceGL: '', status: '', amount: '', reconciled: '', sign: '' });
+  const [filters, setFilters] = useState({ dateFrom: '', dateTo: '', gl: [], sourceGL: [], status: [], amount: '', reconciled: '', sign: '' });
   const [search, setSearch] = useState('');
   const [showJournalEntries, setShowJournalEntries] = useState(false);
   const [matchMode, setMatchMode] = useState('all');
@@ -2129,7 +2175,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       matchMode, reconciledIds, pendingReconciliationIds, pendingReviewIds,
     }));
   }, [transactions, filters, search, matchMode, reconciledIds, pendingReconciliationIds, pendingReviewIds]);
-  const filtersActive = filters.dateFrom || filters.dateTo || filters.gl || filters.sourceGL || filters.status || filters.amount.trim() || filters.reconciled || filters.sign || search.trim();
+  const filtersActive = filters.dateFrom || filters.dateTo || filters.gl.length || filters.sourceGL.length || filters.status.length || filters.amount.trim() || filters.reconciled || filters.sign || search.trim();
 
   const quickPeriods = useMemo(() => {
     const months = new Set();
@@ -2402,7 +2448,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
     const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
-    const glSuffix = filters.gl && !filters.gl.startsWith('__uncat') ? `_${filters.gl}` : '';
+    const glSuffix = filters.gl.length === 1 && !filters.gl[0].startsWith('__uncat') ? `_${filters.gl[0]}` : '';
     a.href = url; a.download = `transactions${glSuffix}_${todayStr()}.csv`; a.click();
     URL.revokeObjectURL(url);
   }
@@ -2873,27 +2919,21 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
             <input type="date" value={filters.dateFrom} onChange={e => setFilters(f => ({ ...f, dateFrom: e.target.value }))} /></div>
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>To</label>
             <input type="date" value={filters.dateTo} onChange={e => setFilters(f => ({ ...f, dateTo: e.target.value }))} /></div>
-          <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Category</label>
-            <select value={filters.gl} onChange={e => setFilters(f => ({ ...f, gl: e.target.value }))}>
-              <option value="">All</option>
-              <option value="__uncat__">Uncategorized (all)</option>
-              <option value="__uncat_income__">Uncategorized Income</option>
-              <option value="__uncat_expense__">Uncategorized Expenses</option>
-              <AccountOptions accounts={accounts} />
-            </select></div>
-          <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Account</label>
-            <select value={filters.sourceGL} onChange={e => setFilters(f => ({ ...f, sourceGL: e.target.value }))}>
-              <option value="">All</option>
-              <option value="__unassigned__">Unassigned</option>
-              <AccountOptions accounts={accounts.filter(a => a.type === 'Asset' || a.type === 'Liability')} />
-            </select></div>
-          <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Status</label>
-            <select value={filters.status} onChange={e => setFilters(f => ({ ...f, status: e.target.value }))}>
-              <option value="">All</option>
-              <option value="AUTO">AUTO</option>
-              <option value="MATCH">MATCH</option>
-              <option value="REVIEW">REVIEW</option>
-            </select></div>
+          <TransactionMultiFilter label="Category" values={filters.gl}
+            onChange={gl => setFilters(f => ({ ...f, gl }))}
+            options={[
+              {value:'__uncat__',label:'Uncategorized (all)'},
+              {value:'__uncat_income__',label:'Uncategorized Income'},
+              {value:'__uncat_expense__',label:'Uncategorized Expenses'},
+              ...transactionFilterAccountOptions(accounts)
+            ]} />
+          <TransactionMultiFilter label="Account" values={filters.sourceGL}
+            onChange={sourceGL => setFilters(f => ({ ...f, sourceGL }))}
+            options={[{value:'__unassigned__',label:'Unassigned'},
+              ...transactionFilterAccountOptions(accounts.filter(a => a.type === 'Asset' || a.type === 'Liability'))]} />
+          <TransactionMultiFilter label="Status" values={filters.status}
+            onChange={status => setFilters(f => ({ ...f, status }))}
+            options={['AUTO','MATCH','REVIEW'].map(value => ({value,label:value}))} />
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Amount</label>
             <DecimalInput type="number" step="0.01" placeholder="e.g. 397.02" style={{ width: 120 }} value={filters.amount} onChange={e => setFilters(f => ({ ...f, amount: e.target.value }))} /></div>
           <div><label style={{ fontSize: 13, color: '#6B7280', display: 'block' }}>Reconciled</label>
@@ -2910,7 +2950,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
               <option value="negative">Negative only</option>
             </select></div>
           {filtersActive && (
-            <button onClick={() => { setFilters({ dateFrom: '', dateTo: '', gl: '', sourceGL: '', status: '', amount: '', reconciled: '', sign: '' }); setSearch(''); setMatchMode('all'); }} style={iconBtn}>Clear filters</button>
+            <button onClick={() => { setFilters({ dateFrom: '', dateTo: '', gl: [], sourceGL: [], status: [], amount: '', reconciled: '', sign: '' }); setSearch(''); setMatchMode('all'); }} style={iconBtn}>Clear filters</button>
           )}
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginTop: 12, fontSize: 13, color: '#52647B' }}>
@@ -2927,7 +2967,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
           </label>
           <span>{matchMode === 'any'
             ? 'Date range always applies; other filters match at least one criterion.'
-            : 'Only transactions meeting every selected criterion appear.'} Journal Entries remain hidden unless included.</span>
+            : 'Only transactions meeting every active filter group appear. Multiple choices within a group match any selected option.'} Journal Entries remain hidden unless included.</span>
         </div>
         {filters.dateFrom&&filters.dateTo&&filters.dateFrom>filters.dateTo&&(
           <div role="alert" style={{fontSize:13,color:'#B91C1C',marginTop:8}}>From must be earlier than or equal to To.</div>
