@@ -16,26 +16,28 @@ const columns=[
   {key:'reimbursement',label:'Reembolsos'},
   {key:'net',label:'Total neto calculado'},
 ];
+const typeLabel=type=>type==='employee'?'Employee (Services)':'Suplidor';
 const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
 
 export default function TBSSupplierRetentions({clientId,services=[],businessName=''}) {
   const [supplierId,setSupplierId]=useState('all');
   const [period,setPeriod]=useState('all');
+  const [resourceType,setResourceType]=useState('all');
   const [showSuppliers,setShowSuppliers]=useState(true);
   const [showMonths,setShowMonths]=useState(true);
   const [showDetail,setShowDetail]=useState(false);
-  const view=useMemo(()=>supplierRetentionDetails(services,{clientId,supplierId,period}),
-    [services,clientId,supplierId,period]);
-  const supplierName=view.suppliers.find(s=>s.id===supplierId)?.name||'Todos los suplidores';
+  const view=useMemo(()=>supplierRetentionDetails(services,{clientId,supplierId,period,resourceType}),
+    [services,clientId,supplierId,period,resourceType]);
+  const supplierName=view.suppliers.find(s=>s.id===supplierId)?.name||'Todos los suplidores y empleados';
 
   function exportCSV(){
     const rows=[
       ['Cliente',businessName||clientId],
-      ['Suplidor',supplierName],['Período',period==='all'?'Todos':period],[],
-      ['Suplidor','Fecha de servicio','Período','Factura / Referencia',...columns.map(c=>c.label)],
-      ...view.lines.map(r=>[r.supplierName,r.date,r.period,r.invoiceNumber,
+      ['Beneficiario',supplierName],['Tipo',resourceType==='all'?'Todos':typeLabel(resourceType)],['Período',period==='all'?'Todos':period],[],
+      ['Beneficiario','Tipo','Fecha de servicio','Período','Factura / Referencia',...columns.map(c=>c.label)],
+      ...view.lines.map(r=>[r.supplierName,typeLabel(r.resourceType),r.date,r.period,r.invoiceNumber,
         ...columns.map(c=>r[c.key].toFixed(2))]),
-      [],['TOTALES','','','',...columns.map(c=>view.totals[c.key].toFixed(2))],
+      [],['TOTALES','','','','',...columns.map(c=>view.totals[c.key].toFixed(2))],
     ];
     const blob=new Blob(['\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n')],
       {type:'text/csv;charset=utf-8'});
@@ -52,7 +54,7 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
     return <div style={{overflowX:'auto',border:'1px solid #E2E8F0',borderRadius:7}}>
       <table style={{borderCollapse:'collapse',minWidth:'100%',width:'max-content'}}>
         <thead><tr>
-          {supplier&&<th style={{...th,textAlign:'left'}}>Suplidor</th>}
+          {supplier&&<><th style={{...th,textAlign:'left'}}>Beneficiario</th><th style={{...th,textAlign:'left'}}>Tipo</th></>}
           {date&&<th style={{...th,textAlign:'left'}}>Fecha</th>}
           {month&&<th style={{...th,textAlign:'left'}}>Período</th>}
           {invoice&&<th style={{...th,textAlign:'left'}}>Factura / Referencia</th>}
@@ -61,7 +63,7 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
         </tr></thead>
         <tbody>
           {rows.map((r,i)=><tr key={(r.id||r.supplierId||r.period)+'-'+i}>
-            {supplier&&<td style={{...td,textAlign:'left',fontWeight:600}}>{r.supplierName}</td>}
+            {supplier&&<><td style={{...td,textAlign:'left',fontWeight:600}}>{r.supplierName}</td><td style={{...td,textAlign:'left'}}>{typeLabel(r.resourceType)}</td></>}
             {date&&<td style={{...td,textAlign:'left'}}>{r.date}</td>}
             {month&&<td style={{...td,textAlign:'left'}}>{r.period}</td>}
             {invoice&&<td style={{...td,textAlign:'left'}}>{r.invoiceNumber||'—'}</td>}
@@ -73,7 +75,7 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
           </tr>)}
         </tbody>
         <tfoot><tr style={{background:'#F5F7FA',fontWeight:700}}>
-          {supplier&&<td style={{...td,textAlign:'left'}}>Total seleccionado</td>}
+          {supplier&&<td colSpan={2} style={{...td,textAlign:'left'}}>Total seleccionado</td>}
           {date&&<td style={td}/>}
           {month&&<td style={{...td,textAlign:'left'}}>{view.recordCount} registro(s)</td>}
           {invoice&&<td style={td}/>}
@@ -89,11 +91,10 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
   }}>
     <div style={{display:'flex',alignItems:'start',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
       <div>
-        <h3 style={{margin:'0 0 6px',fontSize:17}}>Retenciones por suplidor — Services</h3>
+        <h3 style={{margin:'0 0 6px',fontSize:17}}>Retenciones por suplidor y empleado — Services</h3>
         <p style={{fontSize:12,color:'#64748B',lineHeight:1.55,maxWidth:760,margin:'0 0 14px'}}>
-          Consulta los servicios FINAL con retención positiva de los suplidores de este cliente.
-          Agrupa por suplidor y período; no incluye empleados de Services ni nóminas de Payroll
-          para evitar duplicaciones.
+          Consulta los registros FINAL con retención positiva de suplidores y empleados pagados mediante Services.
+          Agrupa por beneficiario, tipo y período; las nóminas de Payroll se mantienen separadas.
         </p>
       </div>
       <button type="button" style={button} onClick={exportCSV}
@@ -101,11 +102,17 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
     </div>
     <div style={{display:'flex',gap:12,alignItems:'end',flexWrap:'wrap',marginBottom:14}}>
       <label style={{fontSize:12,color:'#475569',display:'grid',gap:4,minWidth:250,flex:'1 1 250px'}}>
-        Suplidor
+        Beneficiario
         <select aria-label="Seleccionar suplidor para retenciones" style={{...field,width:'100%'}}
           value={supplierId} onChange={e=>setSupplierId(e.target.value)}>
-          <option value="all">Todos los suplidores con retención</option>
-          {view.suppliers.map(s=><option value={s.id} key={s.id}>{s.name}</option>)}
+          <option value="all">Todos con retención</option>
+          {view.suppliers.filter(s=>resourceType==='all'||s.resourceType===resourceType).map(s=><option value={s.id} key={s.id}>{s.name} — {typeLabel(s.resourceType)}</option>)}
+        </select>
+      </label>
+      <label style={{fontSize:12,color:'#475569',display:'grid',gap:4,minWidth:155}}>
+        Tipo de beneficiario
+        <select aria-label="Tipo de beneficiario" style={{...field,width:'100%'}} value={resourceType} onChange={e=>{setResourceType(e.target.value);setSupplierId('all');}}>
+          <option value="all">Todos</option><option value="service_provider">Suplidores</option><option value="employee">Employees (Services)</option>
         </select>
       </label>
       <label style={{fontSize:12,color:'#475569',display:'grid',gap:4,minWidth:155}}>
@@ -116,13 +123,13 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
           {view.periods.map(m=><option value={m} key={m}>{m}</option>)}
         </select>
       </label>
-      <button type="button" style={button} onClick={()=>{setSupplierId('all');setPeriod('all');}}>
+      <button type="button" style={button} onClick={()=>{setSupplierId('all');setPeriod('all');setResourceType('all');}}>
         Limpiar filtros</button>
     </div>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(175px,1fr))',
       gap:10,marginBottom:13}}>
       {[
-        ['Suplidores con retención',view.supplierCount],
+        ['Beneficiarios con retención',view.supplierCount],
         ['Servicios brutos',cash(view.totals.gross)],
         ['Total retenido',cash(view.totals.retained)],
         ['Servicios netos',cash(view.totals.subtotal)],
@@ -140,13 +147,13 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
       sin distribuirlos automáticamente a suplidores.
     </p>
     {view.lines.length===0
-      ? <p style={{fontSize:13,color:'#64748B'}}>No se encontraron suplidores con retenciones
+      ? <p style={{fontSize:13,color:'#64748B'}}>No se encontraron suplidores o empleados con retenciones
           en servicios FINAL para el período seleccionado.</p>
       : <>
         {supplierId==='all'&&<div style={{marginBottom:15}}>
           <button type="button" style={{...button,marginBottom:8,fontWeight:700}}
             onClick={()=>setShowSuppliers(v=>!v)}>
-              {showSuppliers?'Ocultar':'Mostrar'} resumen por suplidor ({view.supplierRows.length})
+              {showSuppliers?'Ocultar':'Mostrar'} resumen por beneficiario ({view.supplierRows.length})
           </button>
           {showSuppliers&&table(view.supplierRows,{supplier:true,month:false,select:true})}
         </div>}
