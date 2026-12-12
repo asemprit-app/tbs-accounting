@@ -7,9 +7,14 @@ const field={border:'1px solid #CBD5E1',borderRadius:6,padding:'7px 9px',maxWidt
 const btn={border:'1px solid #CBD5E1',borderRadius:6,padding:'7px 10px',background:'#fff',color:'#17365D',cursor:'pointer'};
 const statusName={REVIEW:'Revisar',PENDING:'Sin confirmar',VERIFIED:'Pagado',UPCOMING:'Programado'};
 export async function loadOperationalPaymentCertifications(clientId,scope){
- const {data,error}=await supabase.from('tbs_payment_certifications').select('*').eq('client_id',clientId).eq('source_type',scope);
- if(error)throw error;
- return data||[];
+ const rows=[];
+ const size=500;
+ for(let offset=0;;offset+=size){
+  const {data,error}=await supabase.from('tbs_payment_certifications').select('*').eq('client_id',clientId).eq('source_type',scope).order('id').range(offset,offset+size-1);
+  if(error)throw error;
+  rows.push(...(data||[]));
+  if(!data||data.length<size)return rows;
+ }
 }
 // Check immediately before printing, not when opening a potentially stale modal.
 export async function confirmOperationalCheck({clientId,scope,keys,paymentDate,payrollRuns=[],payrollLines=[],employees=[],services=[]}){
