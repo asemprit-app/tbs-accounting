@@ -1,8 +1,9 @@
+import {exportReportSheets} from './tbsReportExport.js';
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
 import {buildCloseOverviewRows,closeOverviewTotals} from './tbsCloseOverview.js';
 import {
- makeMonthlyCloseOverviewExport,monthlyCloseOverviewCsv,
+ makeMonthlyCloseOverviewExport,
  createMonthlyCloseOverviewPdf,monthlyCloseOverviewFilename,validCloseExportMonth,
 } from './tbsMonthlyCloseOverviewExport.js';
 
@@ -113,15 +114,11 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       const filename=monthlyCloseOverviewFilename(month,type);
       if(type==='pdf'){
         createMonthlyCloseOverviewPdf(report).save(filename);
-      }else if(type==='csv'){
-        const contents='\uFEFF'+monthlyCloseOverviewCsv(report);
-        const blob=new Blob([contents],{type:'text/csv;charset=utf-8'});
-        const url=URL.createObjectURL(blob);
-        try{
-          const a=document.createElement('a');
-          a.href=url;a.download=filename;
-          document.body.appendChild(a);a.click();a.remove();
-        }finally{setTimeout(()=>URL.revokeObjectURL(url),1000);}
+      }else if(type==='xlsx'){
+        exportReportSheets([
+          {name:'Resumen',rows:[['Monthly Close - CFO Overview',report.month],['Desde',report.from],['Hasta',report.to],['Generado',report.generatedLabel],['Filtro',report.filterLabel],['Búsqueda',report.search],['Clientes incluidos',report.displayed],[],['Indicador','Cantidad'],...Object.entries(report.summary)]},
+          {name:'Clientes',rows:[['Cliente','Estado','Progreso %','Completadas','N/A','Pendientes','Críticos','Responsable','Actualizado'],...report.detail.map(r=>[r.client,r.status,r.progress,r.done,r.notApplicable,r.pending,r.critical,r.preparer,r.updatedAt])]}
+        ],filename,'xlsx','Monthly Close — CFO Overview');
       }else throw Error('Formato no admitido.');
     }catch(e){
       setExportError('No se pudo generar el reporte: '+userMessage(e));
@@ -150,11 +147,11 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       <div style={{display:'flex',gap:8,flexWrap:'wrap',alignItems:'center'}}>
         <button type="button" style={{...input,cursor:loading?'default':'pointer',fontWeight:600,color:'#17365D'}} disabled={loading} onClick={()=>setReload(v=>v+1)}>Actualizar resumen</button>
         <button type="button" aria-label="Descargar CFO Overview en PDF" style={{...input,fontWeight:600,cursor:canExport?'pointer':'default',background:canExport?'#17365D':'#94A3B8',color:'#fff'}} disabled={!canExport} onClick={()=>exportReport('pdf')}>Descargar PDF</button>
-        <button type="button" aria-label="Descargar CFO Overview en CSV" style={{...input,fontWeight:600,cursor:canExport?'pointer':'default',background:canExport?'#0F6E56':'#94A3B8',color:'#fff'}} disabled={!canExport} onClick={()=>exportReport('csv')}>Descargar CSV</button>
+        <button type="button" aria-label="Descargar CFO Overview en Excel" style={{...input,fontWeight:600,cursor:canExport?'pointer':'default',background:canExport?'#0F6E56':'#94A3B8',color:'#fff'}} disabled={!canExport} onClick={()=>exportReport('xlsx')}>Descargar Excel</button>
       </div>
     </div>
     <p style={{fontSize:12,color:'#64748B',margin:'-5px 0 15px'}}>
-      PDF y CSV utilizan el mes seleccionado. Los indicadores generales incluyen todos los clientes; el detalle exportado respeta la búsqueda y el filtro de estado visibles. Seleccione «Todos» y borre la búsqueda para exportar el listado completo.
+      PDF y Excel utilizan el mes seleccionado. Los indicadores generales incluyen todos los clientes; el detalle exportado respeta la búsqueda y el filtro de estado visibles. Seleccione «Todos» y borre la búsqueda para exportar el listado completo.
     </p>
     {error&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>No se pudo cargar el resumen: {error}</div>}
     {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>}
