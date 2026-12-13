@@ -1,3 +1,4 @@
+import {exportReportRows,exportReportSheets} from './tbsReportExport.js';
 import React,{useMemo,useState} from 'react';
 import {supplierRetentionDetails} from './tbsSupplierRetentionDetails.js';
 
@@ -30,24 +31,18 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
     [services,clientId,supplierId,period,resourceType]);
   const supplierName=view.suppliers.find(s=>s.id===supplierId)?.name||'Todos los suplidores y empleados';
 
-  function exportCSV(){
+  function exportDetail(format='xlsx'){
     const rows=[
       ['Cliente',businessName||clientId],
       ['Beneficiario',supplierName],['Tipo',resourceType==='all'?'Todos':typeLabel(resourceType)],['Período',period==='all'?'Todos':period],[],
       ['Beneficiario','Tipo','Fecha de servicio','Período','Factura / Referencia',...columns.map(c=>c.label)],
       ...view.lines.map(r=>[r.supplierName,typeLabel(r.resourceType),r.date,r.period,r.invoiceNumber,
-        ...columns.map(c=>r[c.key].toFixed(2))]),
-      [],['TOTALES','','','','',...columns.map(c=>view.totals[c.key].toFixed(2))],
+        ...columns.map(c=>r[c.key])]),
+      [],['TOTALES','','','','',...columns.map(c=>view.totals[c.key])],
     ];
-    const blob=new Blob(['\uFEFF'+rows.map(row=>row.map(quote).join(',')).join('\r\n')],
-      {type:'text/csv;charset=utf-8'});
-    const url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;
-    a.download='Retenciones_Suplidores_'+(businessName||'Cliente').replace(/[^a-z0-9_-]/gi,'_')+
+    exportReportRows(rows,'Retenciones_Suplidores_'+(businessName||'Cliente').replace(/[^a-z0-9_-]/gi,'_')+
       '_'+(supplierId==='all'?'Todos':supplierId.replace(/[^a-z0-9_-]/gi,'_'))+
-      '_'+(period==='all'?'Todos':period)+'.csv';
-    document.body.appendChild(a);a.click();a.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+      '_'+(period==='all'?'Todos':period),format,'Retenciones por suplidor y empleado — '+businessName);
   }
 
   function table(rows,{supplier=false,date=false,month=true,invoice=false,select=false}={}){
@@ -97,8 +92,7 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
           Agrupa por beneficiario, tipo y período; las nóminas de Payroll se mantienen separadas.
         </p>
       </div>
-      <button type="button" style={button} onClick={exportCSV}
-        disabled={!view.lines.length}>Exportar detalle CSV</button>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" style={button} onClick={()=>exportDetail('xlsx')} disabled={!view.lines.length}>Exportar detalle Excel</button><button type="button" style={button} onClick={()=>exportDetail('pdf')} disabled={!view.lines.length}>Exportar detalle PDF</button></div>
     </div>
     <div style={{display:'flex',gap:12,alignItems:'end',flexWrap:'wrap',marginBottom:14}}>
       <label style={{fontSize:12,color:'#475569',display:'grid',gap:4,minWidth:250,flex:'1 1 250px'}}>
