@@ -90,6 +90,6 @@ test('Retentions shows supplier and employee selectors and preserves consolidate
  assert.match(view,/<TBSEmployeeRetentions/);
  assert.match(view,/<TBSRetentionMatrix services=\{services\}/);
  assert.match(panel,/Seleccionar suplidor para retenciones/);
- assert.match(panel,/Exportar detalle CSV/);
+ assert.match(panel,/Exportar detalle Excel/);
  assert.match(panel,/supplierRetentionDetails\(services,\{clientId,supplierId,period,resourceType\}\)/);
 });
