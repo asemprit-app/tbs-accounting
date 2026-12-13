@@ -1,3 +1,4 @@
+import {exportReportRows,exportReportSheets} from './tbsReportExport.js';
 import React,{useMemo,useState} from 'react';
 import {buildRetentionMatrix,filterMatrixRows,MATRIX_COLUMNS,CONTROL_GROUPS} from './tbsRetentionControlMatrix.js';
 const cash=v=>Number(v||0).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
@@ -28,19 +29,12 @@ export default function TBSRetentionMatrix({services,payrollRuns,payrollLines,as
  const sum=key=>Math.round(displayedRows.reduce((total,r)=>total+Math.round(Number(r[key]||0)*100),0))/100;
  const buttonStyle={padding:'6px 10px',border:'1px solid #CBD5E1',borderRadius:5,background:'#fff',
    color:'#17365D',cursor:'pointer',fontSize:12};
- function exportVisibleCsv(){
-   const quote=value=>'"'+String(value??'').replace(/"/g,'""')+'"';
+ function exportVisible(format='xlsx'){
    const cols=['period',...columns.map(c=>c.key)];
    const content=[['Período',...columns.map(c=>c.group.toUpperCase()+' · '+c.label)],
      ...displayedRows.map(r=>cols.map(key=>r[key]??0)),
-     ['Totales visibles',...columns.map(c=>sum(c.key))]]
-     .map(row=>row.map(quote).join(',')).join('\r\n');
-   const file=new Blob(['\uFEFF'+content],{type:'text/csv;charset=utf-8'});
-   const url=URL.createObjectURL(file);
-   const a=document.createElement('a');
-   a.href=url;a.download='Control_Retenciones_'+periodGrouping+'.csv';
-   document.body.appendChild(a);a.click();a.remove();
-   window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+     ['Totales visibles',...columns.map(c=>sum(c.key))]];
+   exportReportRows(content,'Control_Retenciones_'+periodGrouping,format,'Matriz de obligaciones y pagos');
  }
   const selectField=(name,value,setter,options)=><label style={{display:'grid',gap:4,fontSize:12,color:'#475569'}}>
    {name}<select style={input} value={value} onChange={e=>setter(e.target.value)}>
@@ -62,7 +56,7 @@ export default function TBSRetentionMatrix({services,payrollRuns,payrollLines,as
        {selectField('Año',selectedYear,setSelectedYear,[['all','Todos'],...years.map(y=>[y,y])])}
               <button type="button" style={buttonStyle} onClick={()=>{setFilters({});setSelectedYear('all');setVisibleGroups(['fica','sinot','pr','services','other']);setSort({key:'period',asc:false});}}>
          Restablecer filtros</button>
-       <button type="button" style={buttonStyle} onClick={exportVisibleCsv}>Exportar matriz CSV</button>
+       <button type="button" style={buttonStyle} onClick={()=>exportVisible('xlsx')}>Exportar matriz Excel</button><button type="button" style={buttonStyle} onClick={()=>exportVisible('pdf')}>Exportar matriz PDF</button>
      </div>
    </div>
    <div style={{display:'flex',gap:14,flexWrap:'wrap',marginBottom:14,alignItems:'center'}}>
