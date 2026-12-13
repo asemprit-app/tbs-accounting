@@ -37,7 +37,7 @@ export function closeExportMonthDates(month){
 }
 export function monthlyCloseOverviewFilename(month,extension='pdf'){
  if(!validCloseExportMonth(month))throw new Error('Periodo de cierre invalido.');
- if(!['pdf','csv'].includes(extension))throw new Error('Formato no admitido.');
+ if(!['pdf','csv','xlsx'].includes(extension))throw new Error('Formato no admitido.');
  return 'Monthly_Close_CFO_Overview_'+month+'.'+extension;
 }
 function staffEmail(staff,id){
