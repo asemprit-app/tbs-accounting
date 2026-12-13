@@ -101,7 +101,8 @@ test('CFO Overview screen disables stale-month exports, honors current filters, 
  assert.match(source,/month,allRows:rows,visibleRows:visible,staff,search,filter/);
  assert.match(source,/value=\{month\}/);
  assert.match(source,/exportReport\('pdf'\)/);
- assert.match(source,/exportReport\('csv'\)/);
+ assert.match(source,/exportReport\('xlsx'\)/);
  assert.match(source,/disabled=\{!canExport\}/);
- assert.ok(source.includes(String.raw`\uFEFF`),'CSV download must include an explicit UTF-8 BOM');
+ assert.match(source,/exportReportSheets/);
+ assert.equal(monthlyCloseOverviewFilename('2026-11','xlsx'),'Monthly_Close_CFO_Overview_2026-11.xlsx');
 });
