@@ -89,5 +89,5 @@ test('screen embeds matrix and preserves single-page payment and obligation entr
  assert.ok(ui.includes('savePayment'));
  assert.ok(matrix.includes("['month','Mensual'],['quarter','Trimestral'],['year','Anual']"));
  assert.ok(matrix.includes('aria-label={\'Filtrar \'+c.key}'));
- assert.ok(matrix.includes('Exportar matriz CSV'));
+ assert.ok(matrix.includes('Exportar matriz Excel'));
 });
