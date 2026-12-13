@@ -1,3 +1,4 @@
+import {exportReportRows,exportLegacyReportCsv} from './tbsReportExport.js';
 import { accountRunningBalance } from './tbsAccountRunningBalance.js';
 import { clearedReconciliationSnapshot } from './tbsReconciliationCleared.js';
 import { reconciliationResidualGuidance } from './tbsReconciliationResidualGuidance.js';
@@ -1997,15 +1998,8 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
     return Object.entries(map).sort();
   }, [transactions, invoices, journalEntries, invoiceRevenueSubtotal, accounts]);
 
-  function downloadCSV() {
-    let csv = 'Month,Sales,Operating and COGS Expenses,Other Income,Net Income\n';
-    byMonth.forEach(([m,v])=>{ csv +=
-      `${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${v.otherIncome.toFixed(2)},${(v.revenue+v.otherIncome-v.expense).toFixed(2)}\n`; });
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'monthly_trend.csv'; a.click();
-    URL.revokeObjectURL(url);
+  function downloadCSV(format='xlsx') {
+    exportReportRows([['Month','Sales','Operating and COGS Expenses','Other Income','Net Income'],...byMonth.map(([m,v])=>[m,v.revenue,v.expense,v.otherIncome,v.revenue+v.otherIncome-v.expense])],'monthly_trend',format,'Monthly trend');
   }
 
   return (
@@ -2035,7 +2029,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
 
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h3 style={{ margin: 0 }}>Monthly trend</h3>
-        <button onClick={downloadCSV} style={{ ...iconBtn, padding: '8px 14px' }}>Download CSV</button>
+        <div style={{display:'flex',gap:8}}><button onClick={()=>downloadCSV('xlsx')} style={iconBtn}>Download Excel</button><button onClick={()=>downloadCSV('pdf')} style={iconBtn}>Download PDF</button></div>
       </div>
 
       {byMonth.length > 0 && (
@@ -2439,18 +2433,9 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
   function confirmRow(id) {
     setTransactions(prev => prev.map(t => t.id === id ? { ...t, status: t.gl ? 'AUTO' : 'REVIEW' } : t));
   }
-  function exportFilteredCSV() {
-    let csv = 'Date,Description,Amount,Category,Account,Status\n';
-    const escape = v => `"${String(v).replace(/"/g, '""')}"`;
-    filteredTransactions.forEach(t => {
-      csv += [t.date, escape(t.description), t.amount.toFixed(2), escape(glName(t.gl) || 'Uncategorized'), escape(glName(t.sourceGL) || ''), t.status].join(',') + '\n';
-    });
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
+  function exportFilteredCSV(format='xlsx') {
     const glSuffix = filters.gl.length === 1 && !filters.gl[0].startsWith('__uncat') ? `_${filters.gl[0]}` : '';
-    a.href = url; a.download = `transactions${glSuffix}_${todayStr()}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    exportReportRows([['Date','Description','Amount','Category','Account','Status'],...filteredTransactions.map(t=>[t.date,t.description,Number(t.amount),glName(t.gl)||'Uncategorized',glName(t.sourceGL)||'',t.status])],`transactions${glSuffix}_${todayStr()}`,format,'Transactions');
   }
   function removeRow(id) {
     if(transactions.some(t=>t.id===id&&t.creditCustomer)){
@@ -2826,7 +2811,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h2 style={{ margin: 0 }}>Transactions</h2>
         <div style={{ display: 'flex', gap: 8 }}>
-          <button onClick={exportFilteredCSV} style={{ ...iconBtn, padding: '8px 14px' }}>Export CSV ({filteredTransactions.length})</button>
+          <button onClick={()=>exportFilteredCSV('xlsx')} style={iconBtn}>Export Excel ({filteredTransactions.length})</button><button onClick={()=>exportFilteredCSV('pdf')} style={iconBtn}>Export PDF</button>
           <button onClick={() => setShowImport(s => !s)} style={{ ...iconBtn, padding: '8px 14px' }}>Import bank CSV</button>
         </div>
       </div>
@@ -4223,13 +4208,7 @@ function ReceiptRegisterModal({ services, businessName, sendingEmail, replyToEma
         Number(s.retentionAmount || 0).toFixed(2), c.ivuPct.toFixed(2), c.ivuAmount.toFixed(2), c.subtotal.toFixed(2), Number(s.reimbursement || 0).toFixed(2), c.netPay.toFixed(2), s.status].join(',') + '\n';
     });
     csv += `TOTAL,,,,${totals.hours.toFixed(2)},,${totals.tipsNet.toFixed(2)},${totals.gross.toFixed(2)},${totals.retention.toFixed(2)},,${totals.ivu.toFixed(2)},${totals.subtotal.toFixed(2)},${totals.reimbursement.toFixed(2)},${totals.netPay.toFixed(2)},\n`;
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Receipt_Register_${dateFrom || 'all'}_${dateTo || 'all'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportLegacyReportCsv(csv,`Receipt_Register_${dateFrom || 'all'}_${dateTo || 'all'}`,'xlsx',businessName+' — Receipt Register');
   }
 
   return (
@@ -4238,7 +4217,7 @@ function ReceiptRegisterModal({ services, businessName, sendingEmail, replyToEma
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }} className="print-hide">
           <div style={{ fontWeight: 700, fontSize: 18 }}>Receipt Register</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={exportCSV} style={iconBtn}>Export CSV</button>
+            <button onClick={exportCSV} style={iconBtn}>Export Excel</button>
             <button onClick={() => rows.length ? previewNativePdf(() => registerPdfFromElement('invoice-content-only', 'Receipt_Register.pdf', { businessName, periodLabel }), 'Receipt_Register.pdf', setSendMsg) : setSendMsg('No service entries match the selected period.')} style={{ ...iconBtn, display: 'flex', gap: 6 }}><Printer size={14} /> Print / PDF</button>
             <button onClick={onClose} style={iconBtn}><X size={14} /></button>
           </div>
@@ -7137,16 +7116,10 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     return { title: `${REPORT_OPTIONS.find(([id]) => id === key)[1]} — ${toNumeralDate(from)} to ${toNumeralDate(to)} (${kind})`, header, rows };
   }
 
-  function downloadReportCSV() {
+  function downloadReportCSV(format='xlsx') {
     const usesBreakdown = breakdown !== 'none' && ['pnl', 'balance_sheet', 'ap'].includes(selectedReport);
     const { title, header, rows } = usesBreakdown ? getBreakdownData(selectedReport, breakdown) : getReportData(selectedReport);
-    let csv = businessName + '\n' + title + '\n\n' + header.join(',') + '\n';
-    rows.forEach(r => { csv += r.map(v => typeof v === 'number' ? v.toFixed(2) : `"${String(v).replace(/"/g, '""')}"`).join(',') + '\n'; });
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `${selectedReport}_${from}_to_${to}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    exportReportRows([[businessName],[title],[from+' — '+to],[],header,...rows],`${selectedReport}_${from}_to_${to}`,format,businessName+' — '+title);
   }
 
   const byMonth = useMemo(() => {
@@ -7167,14 +7140,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
     return Object.entries(map).sort();
   }, [transactions, invoices, invoiceRevenueSubtotal, accounts]);
 
-  function downloadCSV() {
-    let csv = 'Month,Sales,Expenses,Other Income,Net Income\n';
-    byMonth.forEach(([m,v])=>{csv+=`${m},${v.revenue.toFixed(2)},${v.expense.toFixed(2)},${v.otherIncome.toFixed(2)},${(v.revenue+v.otherIncome-v.expense).toFixed(2)}\n`;});
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = 'monthly_report.csv'; a.click();
-    URL.revokeObjectURL(url);
+  function downloadCSV(format='xlsx') {
+    exportReportRows([['Month','Sales','Expenses','Other Income','Net Income'],...byMonth.map(([m,v])=>[m,v.revenue,v.expense,v.otherIncome,v.revenue+v.otherIncome-v.expense])],'monthly_report',format,'Monthly report');
   }
 
   const PRESETS = [
@@ -7349,7 +7316,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
             </div>
           )}
           <button onClick={() => setShowExportPreview(true)} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: 'pointer' }}>Download PDF</button>
-          <button onClick={downloadReportCSV} style={iconBtn}>Download CSV</button>
+          <button onClick={()=>downloadReportCSV('xlsx')} style={iconBtn}>Download Excel</button>
         </div>
         {preset === 'custom' && breakdown !== 'none' && ['pnl', 'balance_sheet', 'ap'].includes(selectedReport) && (
           <div style={{ fontSize: 12, color: '#6B7280', marginTop: 8 }}>Each column will be one {breakdown === 'monthly' ? 'month' : breakdown === 'quarterly' ? 'quarter' : 'year'} within your custom period.</div>
@@ -7745,18 +7712,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
         const running = accountRunningBalance(items, openingBalance);
         const detailedItems = running.rows;
         const total = running.periodActivity;
-        function exportDrillDownCSV() {
-          let csv = 'Date,Description,Source,Amount,Running Balance\n';
-          const escape = v => `"${String(v).replace(/"/g, '""')}"`;
-          csv += [escape('Opening balance'), '', '', '', running.openingBalance.toFixed(2)].join(',') + '\n';
-          detailedItems.forEach(i => { csv += [escape(i.date), escape(i.description), escape(i.type), Number(i.amount).toFixed(2), i.runningBalance.toFixed(2)].join(',') + '\n'; });
-          csv += [escape('Period activity'), '', '', running.periodActivity.toFixed(2), ''].join(',') + '\n';
-          csv += [escape('Ending balance'), '', '', '', running.endingBalance.toFixed(2)].join(',') + '\n';
-          const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url; a.download = `${(label || gl).replace(/[^a-z0-9]+/gi, '_')}_${from}_to_${to}.csv`; a.click();
-          URL.revokeObjectURL(url);
+        function exportDrillDownCSV(format='xlsx') {
+          exportReportRows([['Date','Description','Source','Amount','Running Balance'],['Opening balance','','','',running.openingBalance],...detailedItems.map(i=>[i.date,i.description,i.type,Number(i.amount),i.runningBalance]),['Period activity','','',running.periodActivity,''],['Ending balance','','','',running.endingBalance]],`${(label || gl).replace(/[^a-z0-9]+/gi, '_')}_${from}_to_${to}`,format,'Account detail — '+(label||gl));
         }
         return (
           <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.35)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 60 }}>
@@ -7764,7 +7721,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
                 <div style={{ fontWeight: 600 }}>{label}</div>
                 <div style={{ display: 'flex', gap: 8 }}>
-                  {items.length > 0 && <button onClick={exportDrillDownCSV} style={iconBtn}>Export CSV</button>}
+                  {items.length > 0 && <><button onClick={()=>exportDrillDownCSV('xlsx')} style={iconBtn}>Export Excel</button><button onClick={()=>exportDrillDownCSV('pdf')} style={iconBtn}>Export PDF</button></>}
                   <button onClick={() => setDrillDown(null)} style={iconBtn}><X size={14} /></button>
                 </div>
               </div>
@@ -9989,17 +9946,7 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
 
 function LeaveBalanceReportModal({ rows, businessName, asOf, onClose }) {
   function exportCSV() {
-    let csv = 'Employee,Worked Hours This Month,Worked Hours YTD,Vacation Balance,Sick Balance\\n';
-    rows.forEach(r => {
-      csv += `"${String(r.employeeName).replace(/"/g, '""')}",${r.workedMonth.toFixed(2)},${r.workedYTD.toFixed(2)},${r.vacationBalance.toFixed(2)},${r.sickBalance.toFixed(2)}\\n`;
-    });
-    const blob = new Blob(['\\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Leave_Balance_Report_${asOf}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportReportRows([[businessName],['Leave Balance Report',asOf],['Employee','Worked Hours This Month','Worked Hours YTD','Vacation Balance','Sick Balance'],...rows.map(r=>[r.employeeName,r.workedMonth,r.workedYTD,r.vacationBalance,r.sickBalance])],`Leave_Balance_Report_${asOf}`,'xlsx','Leave Balance Report');
   }
 
   return (
@@ -10008,7 +9955,7 @@ function LeaveBalanceReportModal({ rows, businessName, asOf, onClose }) {
         <div className="print-hide" style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 18 }}>
           <div style={{ fontWeight: 700, fontSize: 18 }}>Leave Balance Report</div>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={exportCSV} style={iconBtn}>Export CSV</button>
+            <button onClick={exportCSV} style={iconBtn}>Export Excel</button>
             <button onClick={() => window.print()} style={{ ...iconBtn, display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /> Print / PDF</button>
             <button onClick={onClose} style={iconBtn}><X size={14} /></button>
           </div>
@@ -11132,26 +11079,7 @@ function PayStubModal({ line, run, employees, businessName, logoDataUri, sending
   }
 
   function exportCSV() {
-    let csv = 'Employee,Pay Date,Period Start,Period End\n';
-    csv += `"${emp?.name || ''}",${run.payDate},${run.periodStart},${run.periodEnd}\n\n`;
-    csv += 'Hour Type,Hours,Rate,Amount\n';
-    hourRows.forEach(([label, hrs, effRate]) => {
-      csv += `${label},${hrs},${effRate.toFixed(2)},${(Number(hrs) * effRate).toFixed(2)}\n`;
-    });
-    csv += `\nGross,,,${line.gross.toFixed(2)}\n`;
-    csv += `Federal Tax,,,${(-line.federalIncomeTax).toFixed(2)}\n`;
-    csv += `PR Tax,,,${(-line.prIncomeTax).toFixed(2)}\n`;
-    csv += `Social Security,,,${(-line.socialSecurity).toFixed(2)}\n`;
-    csv += `Medicare,,,${(-line.medicare).toFixed(2)}\n`;
-    csv += `SINOT,,,${(-line.sinot).toFixed(2)}\n`;
-    csv += `Other Deductions,,,${(-line.otherDeductions).toFixed(2)}\n`;
-    csv += `Reimbursement,,,${line.reimbursement.toFixed(2)}\n`;
-    csv += `Net Pay,,,${lineNet(line).toFixed(2)}\n`;
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url; a.download = `PayStub_${(emp?.name || 'employee').replace(/[^a-z0-9]+/gi, '_')}_${run.payDate}.csv`; a.click();
-    URL.revokeObjectURL(url);
+    exportReportRows([[businessName],['Employee','Pay Date','Period Start','Period End'],[emp?.name||'',run.payDate,run.periodStart,run.periodEnd],[],['Hour Type','Hours','Rate','Amount'],...hourRows.map(([label,hrs,effRate])=>[label,Number(hrs),Number(effRate),Number(hrs)*effRate]),[],['Gross','','',Number(line.gross)],['Federal Tax','','',-Number(line.federalIncomeTax||0)],['PR Tax','','',-Number(line.prIncomeTax||0)],['Social Security','','',-Number(line.socialSecurity||0)],['Medicare','','',-Number(line.medicare||0)],['SINOT','','',-Number(line.sinot||0)],['Other Deductions','','',-Number(line.otherDeductions||0)],['Reimbursement','','',Number(line.reimbursement||0)],['Net Pay','','',lineNet(line)]],`PayStub_${(emp?.name||'employee').replace(/[^a-z0-9]+/gi,'_')}_${run.payDate}`,'xlsx','Pay Stub');
   }
 
   return (
@@ -11164,7 +11092,7 @@ function PayStubModal({ line, run, employees, businessName, logoDataUri, sending
             <button onClick={handleSendPayStub} disabled={sending} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 12px', cursor: sending ? 'default' : 'pointer', fontSize: 13 }}>
               {sending ? 'Sending…' : 'Send Pay Stub'}
             </button>
-            <button onClick={exportCSV} style={iconBtn}>Export CSV</button>
+            <button onClick={exportCSV} style={iconBtn}>Export Excel</button>
             <button onClick={() => previewNativePdf(() => drawSinglePagePaymentPdf(jsPDF, payStubPdfModel({ line, run, employee: emp, businessName, logoDataUri, hourRows, totalHours: lineTotalHours(line) })), `PayStub_${run.payDate}.pdf`, setSendMsg)} style={{ ...iconBtn, display: 'flex', gap: 6 }}><Printer size={14} /> Save as PDF</button>
             <button onClick={onClose} style={iconBtn}><X size={14} /></button>
           </div>
@@ -11331,13 +11259,7 @@ function PayrollRegisterModal({ runId, payrollRuns, payrollLines, employees, bus
     });
     const totalFica = totals.ss + totals.medicare;
     csv += `PERIOD TOTAL,,,,${totals.hours.toFixed(2)},,${totals.gross.toFixed(2)},${totals.federal.toFixed(2)},${totals.pr.toFixed(2)},${totals.ss.toFixed(2)},${totals.medicare.toFixed(2)},${totalFica.toFixed(2)},${totals.sinot.toFixed(2)},${totals.other.toFixed(2)},${totals.reimbursement.toFixed(2)},${totals.net.toFixed(2)}\n`;
-    const blob = new Blob(['\uFEFF' + csv], { type: 'text/csv;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `Payroll_Register_${dateFrom || 'all'}_${dateTo || 'all'}.csv`;
-    a.click();
-    URL.revokeObjectURL(url);
+    exportLegacyReportCsv(csv,`Payroll_Register_${dateFrom || 'all'}_${dateTo || 'all'}`,'xlsx',businessName+' — Payroll Register');
   }
 
   if (!initialRun) return null;
@@ -11348,7 +11270,7 @@ function PayrollRegisterModal({ runId, payrollRuns, payrollLines, employees, bus
         <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 14, flexWrap: 'wrap', gap: 8 }} className="print-hide">
           <div style={{ fontWeight: 700, fontSize: 18 }}>Payroll Register</div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <button onClick={exportCSV} style={iconBtn}>Export CSV</button>
+            <button onClick={exportCSV} style={iconBtn}>Export Excel</button>
             <button onClick={() => lines.length ? previewNativePdf(() => registerPdfFromElement('invoice-content-only', 'Payroll_Register.pdf', { businessName, periodLabel }), 'Payroll_Register.pdf', setSendMsg) : setSendMsg('No payroll lines match the selected period.')} style={{ ...iconBtn, display: 'flex', gap: 6 }}><Printer size={14} /> Print / PDF</button>
             <button onClick={onClose} style={iconBtn}><X size={14} /></button>
           </div>
