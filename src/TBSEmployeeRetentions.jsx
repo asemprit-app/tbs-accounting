@@ -1,3 +1,4 @@
+import {exportReportRows,exportReportSheets} from './tbsReportExport.js';
 import React,{useMemo,useState} from 'react';
 import {employeeRetentionDetails} from './tbsEmployeeRetentionDetails.js';
 
@@ -37,7 +38,7 @@ export default function TBSEmployeeRetentions({clientId,employees=[],payrollRuns
   },{employeeId,period}),[employees,payrollRuns,payrollLines,employeeId,period]);
   const selectedName=view.employees.find(e=>e.id===employeeId)?.name || 'Todos los empleados';
 
-  function exportCSV(){
+  function exportDetail(format='xlsx'){
     const rows=[
       ['Cliente',businessName||clientId],
       ['Empleado',selectedName],
@@ -46,20 +47,13 @@ export default function TBSEmployeeRetentions({clientId,employees=[],payrollRuns
       ['Empleado','Fecha de pago','Período','Fecha inicial nómina','Fecha final nómina',
         ...columns.map(c=>c.label)],
       ...view.lines.map(line=>[line.employeeName,line.date,line.period,line.runPeriodStart,line.runPeriodEnd,
-        ...columns.map(c=>Number(line[c.key]||0).toFixed(2))]),
+        ...columns.map(c=>Number(line[c.key]||0))]),
       [],
-      ['TOTALES','','','','',...columns.map(c=>Number(view.totals[c.key]||0).toFixed(2))],
+      ['TOTALES','','','','',...columns.map(c=>Number(view.totals[c.key]||0))],
     ];
-    const text=rows.map(row=>row.map(quote).join(',')).join('\r\n');
-    const blob=new Blob(['\uFEFF'+text],{type:'text/csv;charset=utf-8'});
-    const url=URL.createObjectURL(blob);
-    const a=document.createElement('a');
-    a.href=url;
-    a.download='Retenciones_por_empleado_'+(businessName||'Cliente').replace(/[^a-z0-9_-]/gi,'_')+
+    exportReportRows(rows,'Retenciones_por_empleado_'+(businessName||'Cliente').replace(/[^a-z0-9_-]/gi,'_')+
       '_'+(employeeId==='all'?'Todos':employeeId.replace(/[^a-z0-9_-]/gi,'_'))+
-      '_'+(period==='all'?'Todos':period)+'.csv';
-    document.body.appendChild(a);a.click();a.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+      '_'+(period==='all'?'Todos':period),format,'Retenciones por empleado — '+businessName);
   }
 
   const valuesTable=(rows,{includeEmployee=false,includeDate=false,includePeriod=true,showButton=false}={})=>
@@ -106,9 +100,7 @@ export default function TBSEmployeeRetentions({clientId,employees=[],payrollRuns
           El filtro no modifica las obligaciones generales ni distribuye los pagos del patrono entre empleados.
         </p>
       </div>
-      <button type="button" style={button} onClick={exportCSV} disabled={!view.lines.length}>
-        Exportar detalle CSV
-      </button>
+      <div style={{display:'flex',gap:8,flexWrap:'wrap'}}><button type="button" style={button} onClick={()=>exportDetail('xlsx')} disabled={!view.lines.length}>Exportar detalle Excel</button><button type="button" style={button} onClick={()=>exportDetail('pdf')} disabled={!view.lines.length}>Exportar detalle PDF</button></div>
     </div>
 
     <div style={{display:'flex',gap:12,alignItems:'end',flexWrap:'wrap',marginBottom:14}}>
