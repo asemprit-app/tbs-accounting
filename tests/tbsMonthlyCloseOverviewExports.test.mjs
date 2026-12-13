@@ -32,7 +32,7 @@ test('validates the selected monthly period and calculates leap and non-leap mon
  assert.throws(()=>closeExportMonthDates('2026-00'),/valido/);
  assert.equal(monthlyCloseOverviewFilename('2026-11','pdf'),'Monthly_Close_CFO_Overview_2026-11.pdf');
  assert.equal(monthlyCloseOverviewFilename('2026-11','csv'),'Monthly_Close_CFO_Overview_2026-11.csv');
- assert.throws(()=>monthlyCloseOverviewFilename('2026-11','xlsx'),/admitido/);
+ assert.throws(()=>monthlyCloseOverviewFilename('2026-11','txt'),/admitido/);
 });
 test('report keeps global KPI summary but details only selected customer/status filter',()=>{
  const payload=report({visibleRows:[clients[1]],search:'Pan',filter:'CRITICAL'});
