@@ -1,3 +1,4 @@
+import {exportReportRows,exportReportSheets} from './tbsReportExport.js';
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
 import {RETENTION_CATEGORIES,ASSESSMENT_CATEGORIES,FICA_DETAIL_GROUPS,FICA_ROLLUP_LABELS,retentionDisplayRows,retentionBalances,validPeriod,asMoney,cents,payrollGrossByPeriod,retentionPivot} from './tbsRetentionLedger.js';
@@ -268,24 +269,24 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
     finally{setAssessmentBusy(false);}
   }
 
-  function exportCSV(){
+  function exportHistory(format='xlsx'){
     const quote=v=>'"'+String(v??'').replace(/"/g,'""')+'"';
     const columns=[['Período','Categoría','Obligación','Pagado','Pendiente','A favor'],
       ...summaryRows.map(r=>[r.period,catLabel(r.category),
-        r.accrued.toFixed(2),r.paid.toFixed(2),r.pending.toFixed(2),r.overpaid.toFixed(2)])];
+        r.accrued,r.paid,r.pending,r.overpaid])];
     const ficaBreakdown=[['Período','Detalle FICA','Obligación','Pagado','Pendiente','A favor'],
       ...rawSummaryRows.filter(r=>['payroll_ss','payroll_medicare','employer_ss','employer_medicare']
-        .includes(r.category)).map(r=>[r.period,catLabel(r.category),r.accrued.toFixed(2),
-        r.paid.toFixed(2),r.pending.toFixed(2),r.overpaid.toFixed(2)])];
+        .includes(r.category)).map(r=>[r.period,catLabel(r.category),r.accrued,
+        r.paid,r.pending,r.overpaid])];
     const detail=[['Fecha de pago','Período aplicado','Categoría','Cantidad','Referencia','Notas'],
       ...visiblePayments.map(p=>[p.paid_date,p.tax_period,catLabel(p.category),
-        Number(p.amount).toFixed(2),p.reference,p.notes])];
+        Number(p.amount),p.reference,p.notes])];
     const pivot=[['Período','Gross Pay','FICA retenido (SS + Medicare)','FICA patronal (SS + Medicare)','FICA total',
       'Retenciones empleado/servicios','Patronal','Pagos','Pendiente','Pagos en exceso'],
       ...pivotRows.map(r=>[r.period,...['gross','ficaEmployee','ficaEmployer','ficaTotal',
-        'retained','employer','paid','pending','overpaid'].map(key=>Number(r[key]).toFixed(2))])];
+        'retained','employer','paid','pending','overpaid'].map(key=>Number(r[key]))])];
     const assessed=[['Período','Obligación patronal','Total determinado','Vencimiento','Referencia','Notas'],
-      ...visibleAssessments.map(a=>[a.tax_period,catLabel(a.category),Number(a.amount).toFixed(2),
+      ...visibleAssessments.map(a=>[a.tax_period,catLabel(a.category),Number(a.amount),
         a.due_date||'',a.reference,a.notes])];
     const bases=[['Período','Modo','Gross Pay','FICA Employee','FICA Employer',
       'SINOT Employee','SINOT Employer','PR Tax','Retenciones Services',
@@ -293,17 +294,8 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
       ...manualEntries.map(e=>[e.tax_period,e.mode,...[
         'gross_pay','fica_employee','fica_employer','sinot_employee','sinot_employer','pr_tax',
         'services_retention','planned_fica','planned_sinot','planned_pr','planned_services'
-      ].map(k=>Number(e[k]||0).toFixed(2)),e.reference||'',e.notes||''])];
-    const csv=[...pivot.map(row=>row.map(quote).join(',')),'',
-      ...columns.map(row=>row.map(quote).join(',')),'',
-      ...ficaBreakdown.map(row=>row.map(quote).join(',')),'',
-      ...detail.map(row=>row.map(quote).join(',')),'',
-      ...assessed.map(row=>row.map(quote).join(',')),'',
-      ...bases.map(row=>row.map(quote).join(','))].join('\r\n');
-    const blob=new Blob(['\uFEFF'+csv],{type:'text/csv;charset=utf-8'});
-    const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;
-    a.download='Retenciones_'+(businessName||'Client').replace(/[^a-z0-9_-]/gi,'_')+'.csv';
-    a.click();URL.revokeObjectURL(url);
+      ].map(k=>Number(e[k]||0)),e.reference||'',e.notes||''])];
+    exportReportSheets([{name:'Resumen',rows:pivot},{name:'Obligaciones',rows:columns},{name:'FICA',rows:ficaBreakdown},{name:'Pagos',rows:detail},{name:'Determinaciones',rows:assessed},{name:'Bases manuales',rows:bases}],'Retenciones_'+(businessName||'Client'),format,'Retenciones — '+businessName);
   }
 
   return <div style={{maxWidth:1180}}>
@@ -336,7 +328,7 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
               <option value="employer_fica">FICA patronal (Seguro Social + Medicare)</option>
               {RETENTION_CATEGORIES.map(c=><option key={c.id} value={c.id}>{c.label}</option>)}
             </select></div>
-          <button style={btn} onClick={exportCSV}>Exportar historial + bases CSV</button>
+          <button style={btn} onClick={()=>exportHistory('xlsx')}>Exportar historial + bases Excel</button><button style={btn} onClick={()=>exportHistory('pdf')}>Exportar historial + bases PDF</button>
         </div>
       </div>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(160px,1fr))',gap:10,marginBottom:16}}>
