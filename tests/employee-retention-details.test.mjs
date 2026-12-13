@@ -96,5 +96,5 @@ test('existing company matrix remains unfiltered and employee props are scoped f
  assert.match(view,/<TBSEmployeeRetentions key=\{clientId\} clientId=\{clientId\}/);
  assert.match(view,/<TBSRetentionMatrix services=\{services\} payrollRuns=\{payrollRuns\}/);
  assert.match(detail,/Seleccionar empleado para retenciones/);
- assert.match(detail,/Exportar detalle CSV/);
+ assert.match(detail,/Exportar detalle Excel/);
 });
