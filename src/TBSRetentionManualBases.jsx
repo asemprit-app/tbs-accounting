@@ -171,7 +171,8 @@ export default function TBSRetentionManualBases({
     </form>}
     {message&&<p role="status" style={{fontSize:12,color:message.startsWith('Error')||message.startsWith('No se')?'#A00020':'#0F6E56'}}>{message}</p>}
     <div style={{overflowX:'auto',marginTop:16}}>
-      <table style={{borderCollapse:'collapse',width:'100%',minWidth:890,fontSize:12}}>
+      <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'collapse',width:'100%',minWidth:890,fontSize:12}}>
         <thead><tr style={{background:'#F3F6FA'}}>
           {['Período','Modalidad','Gross Pay','Retenciones','Previsto','Por cubrir','Acciones'].map(t=>
             <th key={t} style={{padding:'9px 8px',borderBottom:'1px solid #CBD5E1',textAlign:'left'}}>{t}</th>)}
@@ -204,6 +205,7 @@ export default function TBSRetentionManualBases({
           </tr>;
         })}</tbody>
       </table>
+</div>
     </div>
     {entries.length===0&&<p style={{fontSize:12,color:'#64748B',marginBottom:0}}>
       No existen bases de pago parcial registradas para este cliente.</p>}

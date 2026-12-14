@@ -182,7 +182,8 @@ export default function TBSControlCenter({clientId,view='close'}){
         <div style={{maxWidth:360,marginTop:5}}><People people={people} value={close.assigned_to} disabled={busy||locked} onChange={id=>updateClose({assigned_to:id})}/></div>
       </label>
       <div style={{overflowX:'auto'}}>
-        <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
           <thead><tr style={{background:'#F1F5F9'}}>
             <th style={{padding:8,textAlign:'left'}}>#</th>
             <th style={{padding:8,textAlign:'left'}}>Monthly close task</th>
@@ -231,6 +232,7 @@ export default function TBSControlCenter({clientId,view='close'}){
             </tr>;
           })}</tbody>
         </table>
+</div>
       </div>
       {taskSummary.pending>0&&<p style={{fontSize:12,color:'#805500'}}>
         {taskSummary.pending} task(s) pending. DONE and N/A both count toward Ready for review.

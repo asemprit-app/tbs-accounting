@@ -106,7 +106,8 @@ export default function TBSPaymentVerificationPanel({clientId,businessName='',sc
       <option value="VERIFIED">Pagados</option><option value="UPCOMING">Programados</option><option value="REVIEW">Revisar</option>
      </select>
     </div>
-    <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12,minWidth:650}}>
+    <div style={{overflowX:'auto'}}><div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12,minWidth:650}}>
      <thead><tr style={{background:'#F1F5F9',textAlign:'left'}}>{['Beneficiario','Período / factura','Fecha programada / servicio','Neto','Estado','Acción'].map(h=><th key={h} style={{padding:8}}>{h}</th>)}</tr></thead>
      <tbody>{visible.slice(0,limit).map(r=><tr key={r.key} style={{borderBottom:'1px solid #E2E8F0'}}>
       <td style={{padding:8}}>{r.person}</td><td style={{padding:8}}>{r.period}{r.invoiceNumber&&<div>Factura {r.invoiceNumber}</div>}</td>
@@ -115,7 +116,8 @@ export default function TBSPaymentVerificationPanel({clientId,businessName='',sc
        {r.actualDate&&<div>Pagado: {r.actualDate}</div>}{r.reference&&<div>{r.reference}</div>}
        {r.operationalAlerts.map((a,i)=><div key={i} style={{color:'#92400E',maxWidth:300}}>{a}</div>)}</td>
       <td style={{padding:8}}><button type="button" style={btn} disabled={busy} onClick={()=>open(r)}>{r.recordedPaid?'Ver pago':'Confirmar pago'}</button></td>
-     </tr>)}</tbody></table></div>
+     </tr>)}</tbody></table>
+</div></div>
     {!visible.length&&<p style={{fontSize:12}}>No hay registros en este filtro.</p>}
     {visible.length>limit&&<button type="button" style={btn} onClick={()=>setLimit(v=>v+25)}>Mostrar más</button>}
     {current&&<div style={{marginTop:12,padding:12,border:'1px solid #CBD5E1',borderRadius:6}}>

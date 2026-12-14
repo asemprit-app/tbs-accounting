@@ -47,7 +47,8 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
 
   function table(rows,{supplier=false,date=false,month=true,invoice=false,select=false}={}){
     return <div style={{overflowX:'auto',border:'1px solid #E2E8F0',borderRadius:7}}>
-      <table style={{borderCollapse:'collapse',minWidth:'100%',width:'max-content'}}>
+      <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'collapse',minWidth:'100%',width:'max-content'}}>
         <thead><tr>
           {supplier&&<><th style={{...th,textAlign:'left'}}>Beneficiario</th><th style={{...th,textAlign:'left'}}>Tipo</th></>}
           {date&&<th style={{...th,textAlign:'left'}}>Fecha</th>}
@@ -78,6 +79,7 @@ export default function TBSSupplierRetentions({clientId,services=[],businessName
           {select&&<td style={td}/>}
         </tr></tfoot>
       </table>
+</div>
     </div>;
   }
 

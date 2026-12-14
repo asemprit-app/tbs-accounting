@@ -32,7 +32,8 @@ export default function TBSCheckTemplatesAdmin({ clients, selectedClientId, onSw
       </div>
       {error && <div role="alert" style={{ color: '#B00020', marginBottom: 12 }}>Cannot load check templates: {error}</div>}
       {!busy && !error && <div style={{ background: '#fff', border: '1px solid #E2E5E9', borderRadius: 8, overflowX: 'auto' }}>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead><tr style={{ background: '#F1F5F9', textAlign: 'left' }}>
             <th style={{ padding: 12 }}>Client</th><th style={{ padding: 12 }}>Saved check formats</th>
             <th style={{ padding: 12 }}>Last update</th><th style={{ padding: 12 }}>Action</th>
@@ -55,6 +56,7 @@ export default function TBSCheckTemplatesAdmin({ clients, selectedClientId, onSw
             })}
           </tbody>
         </table>
+</div>
       </div>}
     </div>
   );

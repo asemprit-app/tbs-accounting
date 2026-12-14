@@ -511,7 +511,8 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
           el cambio respecto al mes anterior seleccionado. Los balances son al cierre de cada mes.
         </p>
         <div style={{overflowX:'auto'}}>
-          <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
             <thead><tr style={{background:'#EDF3F8',color:'#17365D'}}>
               <th style={{padding:8,textAlign:'left',position:'sticky',left:0,background:'#EDF3F8'}}>Indicador</th>
               {monthlyRows.map(r=><th key={r.month} style={{padding:8,textAlign:'right',whiteSpace:'nowrap'}}>{r.label}</th>)}
@@ -530,6 +531,7 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
               })}
             </tr>)}</tbody>
           </table>
+</div>
         </div>
         <div style={{marginTop:11}}>
           <h4 style={{color:'#17365D',margin:'3px 0'}}>Hallazgos mes a mes</h4>
@@ -542,7 +544,8 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
       {comparisonHasActivity?'':' · Sin movimientos suficientes de ingresos/gastos en el período comparado'}
     </p>}
     {comparisonPeriod&&baseline&&<div style={{overflowX:'auto',marginTop:12}}>
-      <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+      <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
         <thead><tr style={{background:'#EDF3F8',color:'#17365D'}}>
           {['Indicador','Comparado','Principal','Diferencia $ / pp','Variación %'].map(t=>
             <th key={t} style={{padding:9,textAlign:t==='Indicador'?'left':'right'}}>{t}</th>)}
@@ -555,6 +558,7 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
           <td style={{padding:8,textAlign:'right',whiteSpace:'nowrap'}}>{r.changePercent===null?'N/D':r.changePercent.toFixed(2)+'%'}</td>
         </tr>)}</tbody>
       </table>
+</div>
       <p style={{fontSize:11,color:'#64748B'}}>Variación % no disponible cuando la base comparada es cero; los márgenes se expresan en puntos porcentuales (pp).</p>
       <h4 style={{color:'#17365D'}}>Hallazgos de la comparación</h4>
       <List entries={comparisonHasActivity?comparisonNotes:[]} empty="No hay actividad suficiente para interpretar las variaciones de ingresos y gastos."/>
@@ -585,7 +589,8 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
     Información mensual registrada para este cliente. Las ventas por unidad solo se calculan cuando
     el período abarca meses completos y todos los meses tienen mediciones.
    </p>
-   <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+   <div style={{overflowX:'auto'}}><div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
     <thead><tr style={{background:'#EDF3F8',color:'#17365D'}}>
      <th style={{textAlign:'left',padding:9}}>Indicador</th>
      <th style={{textAlign:'right',padding:9}}>Resultado</th>
@@ -598,7 +603,8 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
      <td style={{textAlign:'right',padding:8}}>{r.periodCount} / {r.expectedMonths}</td>
      <td style={{textAlign:'right',padding:8}}>{r.revenuePerUnit===null?'N/D':money(r.revenuePerUnit)}</td>
     </tr>)}</tbody>
-   </table></div>
+   </table>
+</div></div>
   </>)}
   {section('Resultados mensuales — gráfica de barras verticales y tabla',monthlySales.error?
     <p style={{color:'#B91C1C',fontSize:12}}>{monthlySales.error}</p>:
@@ -614,7 +620,8 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
       o ajustes negativos no se presentan como categorías principales.
     </p>
     {topExpenses.rows.length>0?<div style={{overflowX:'auto'}}>
-     <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+     <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
       <thead><tr style={{background:'#EDF3F8',color:'#17365D'}}>
        <th style={{padding:9,textAlign:'left'}}>Cuenta de gasto</th>
        <th style={{padding:9,textAlign:'right'}}>Importe</th>
@@ -626,6 +633,7 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
        <td style={{padding:8,textAlign:'right'}}>{r.percent===null?'N/D':r.percent.toFixed(1)+'%'}</td>
       </tr>)}</tbody>
      </table>
+</div>
     </div>:<p style={{fontSize:12,color:'#64748B'}}>No hay cuentas de gasto positivo que analizar en este período.</p>}
     <strong style={{fontSize:13,color:'#17365D'}}>Hallazgos y prioridades</strong>
     <List entries={topExpenses.findings}/>

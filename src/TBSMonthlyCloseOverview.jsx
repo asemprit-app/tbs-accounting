@@ -180,7 +180,8 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
         </div>
       </div>
       <div style={{overflowX:'auto'}}>
-        <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
           <thead><tr style={{background:'#F1F5F9',textAlign:'left'}}>
             {['Cliente','Estado','Progreso','Hecho / N/A','Pendientes','Críticos','Responsable','Acción'].map(x=>
               <th key={x} scope="col" style={{padding:10,whiteSpace:'nowrap'}}>{x}</th>)}
@@ -213,6 +214,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
             </td>
           </tr>)}</tbody>
         </table>
+</div>
         {loading&&<p style={{fontSize:13,color:'#64748B',padding:10}}>Consultando cierres de todos los clientes…</p>}
         {!loading&&!error&&visible.length===0&&<p style={{fontSize:13,color:'#64748B',padding:10}}>No hay clientes que coincidan con los filtros.</p>}
       </div>

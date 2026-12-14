@@ -54,7 +54,8 @@ export default function TBSMonthlySalesVisual({data,from,to}){
    <div style={{border:'1px solid #DAE4ED',borderRadius:8,padding:'15px 12px'}}>
     <strong style={{fontSize:14,color:'#17365D'}}>Tabla mensual de ventas, gastos y ganancia neta</strong>
     <div style={{overflowX:'auto',marginTop:12}}>
-     <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+     <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
       <thead><tr style={{background:'#EDF3F8',color:'#17365D'}}>
        {['Mes','Ventas','Gastos (incl. COGS)','Otros ingresos','Ganancia neta','Cambio ventas $','Cambio ventas %'].map((h,i)=>
         <th key={h} style={{padding:'9px 7px',textAlign:i===0?'left':'right',whiteSpace:'nowrap'}}>{h}</th>)}
@@ -77,6 +78,7 @@ export default function TBSMonthlySalesVisual({data,from,to}){
        <td colSpan={2}></td>
       </tr></tfoot>
      </table>
+</div>
     </div>
     <p style={{fontSize:11,color:'#64748B'}}>
      * Mes parcial: se incluyen solo los días dentro del período seleccionado.

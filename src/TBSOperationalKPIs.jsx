@@ -249,13 +249,15 @@ export function TBSOperationalKPIs({clientId,businessName,onPendingChange}) {
     <h4>Historial {selected?.name||''}</h4>
     <p style={{fontSize:12,color:'#53667B'}}>{loading?'Consultando mediciones...':values.length+' mediciones almacenadas para este cliente en Supabase.'}{!metricId?' Seleccione un indicador para consultar su historial.':''}</p>
     <div style={{maxHeight:340,overflowY:'auto'}}>
-     <table style={{width:'100%',fontSize:12,borderCollapse:'collapse'}}>
+     <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',fontSize:12,borderCollapse:'collapse'}}>
       <thead><tr><th>Mes</th><th>Resultado</th><th>Nota</th><th></th></tr></thead>
       <tbody>{values.filter(v=>v.metric_id===metricId).map(v=><tr key={v.id} style={{borderTop:'1px solid #EDF0F3'}}>
        <td>{displayMonth(v.period_month)}</td><td>{operationalMetricFormat(v.value,selected?.unit)}</td><td>{v.notes||'—'}</td>
        <td><button disabled={saving} type="button" onClick={()=>{if(confirmDiscardValue()){setMetricId(v.metric_id);setMonth(displayMonth(v.period_month));setNumber(String(v.value));setNotes(v.notes||'');setDirtyValue(false);setNotice('');setProblem('');}}}>Editar</button> <button disabled={saving} type="button" onClick={()=>removeValue(v)}>Eliminar</button></td>
       </tr>)}</tbody>
      </table>
+</div>
      {metricId&&!values.some(v=>v.metric_id===metricId)&&<p>No hay resultados registrados.</p>}
     </div>
    </section>
@@ -272,7 +274,8 @@ export function TBSOperationalKPIReport({clientId,from,to,sales}) {
  return <section style={{...panel,marginTop:17}}>
   <h3 style={{color:'#17365D',marginTop:0}}>Productividad e indicadores operacionales</h3>
   <p style={{color:'#596A7D',fontSize:12}}>Información mensual registrada para este cliente. La comparación de ventas por unidad solo se presenta cuando todos los meses del período están completos.</p>
-  <div style={{overflowX:'auto'}}><table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
+  <div style={{overflowX:'auto'}}><div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
    <thead><tr style={{borderBottom:'1px solid #DDE5EC',textAlign:'left'}}><th>Indicador</th><th>Resultado</th><th>Meses con datos</th><th>Ventas por unidad</th><th>Cambio primer/último mes</th></tr></thead>
    <tbody>{rows.map(row=><tr key={row.metricId} style={{borderBottom:'1px solid #EDF1F4'}}>
     <td style={{padding:'9px 4px'}}>{row.name}</td>
@@ -281,7 +284,8 @@ export function TBSOperationalKPIReport({clientId,from,to,sales}) {
     <td>{row.revenuePerUnit===null?'N/D':new Intl.NumberFormat('en-US',{style:'currency',currency:'USD'}).format(row.revenuePerUnit)}</td>
     <td>{row.trendPct===null?'N/D':row.trendPct.toFixed(1)+'%'}</td>
    </tr>)}</tbody>
-  </table></div>
+  </table>
+</div></div>
   <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(250px,1fr))',gap:14,marginTop:15}}>
    {rows.slice(0,4).map(row=><div key={row.metricId} style={{border:'1px solid #E2E8EF',borderRadius:7,padding:10}}>
     <b style={{fontSize:12,color:'#17365D'}}>{row.name} ({row.unit})</b>

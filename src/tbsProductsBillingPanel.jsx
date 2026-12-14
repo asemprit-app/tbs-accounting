@@ -70,7 +70,8 @@ export default function ProductsBillingPanel({products=[],invoices=[]}) {
       <div style={{fontSize:15,fontWeight:700,marginBottom:3}}>Billed value and customers by product/service</div>
       <div style={{...smallText,marginBottom:12}}>Customers and invoices are counted once per catalog item in the selected period. Zero-priced services still count as billed to that customer.</div>
       <div style={{overflowX:'auto'}}>
-        <table style={tableStyle}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={tableStyle}>
           <thead><tr style={{textAlign:'left',background:'#F8FAFC',color:'#526173'}}>
             <th style={cellStyle}><button type="button" style={buttonStyle} onClick={()=>toggleSort('name')}>Product / service</button></th>
             <th style={{...cellStyle,textAlign:'right'}}><button type="button" style={buttonStyle} onClick={()=>toggleSort('billed')}>Billed value</button></th>
@@ -93,11 +94,13 @@ export default function ProductsBillingPanel({products=[],invoices=[]}) {
             <td style={cellStyle}></td>
           </tr></tfoot>
         </table>
+</div>
       </div>
       {currentProduct&&<div style={{marginTop:14,borderTop:'1px solid #E2E8F0',paddingTop:12}}>
         <div style={{fontWeight:700,marginBottom:8}}>Invoice details — {currentProduct.name}</div>
         <div style={{overflowX:'auto',maxHeight:320,overflowY:'auto'}}>
-          <table style={tableStyle}><thead><tr style={{textAlign:'left',background:'#F8FAFC'}}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={tableStyle}><thead><tr style={{textAlign:'left',background:'#F8FAFC'}}>
             <th style={cellStyle}>Date</th><th style={cellStyle}>Invoice #</th><th style={cellStyle}>Customer</th>
             <th style={cellStyle}>Description</th><th style={{...cellStyle,textAlign:'right'}}>Billed</th>
           </tr></thead>
@@ -106,6 +109,7 @@ export default function ProductsBillingPanel({products=[],invoices=[]}) {
             <td style={cellStyle}>{r.customer}</td><td style={cellStyle}>{r.description}</td>
             <td style={{...cellStyle,textAlign:'right'}}>{dollars(r.amount)}</td>
           </tr>)}</tbody></table>
+</div>
           {!currentProduct.detail.length&&<div style={smallText}>No invoice lines in the selected period.</div>}
         </div>
       </div>}
@@ -126,7 +130,8 @@ export default function ProductsBillingPanel({products=[],invoices=[]}) {
         {refundSearch&&' (filtered)'}
       </div>
       <div style={{overflowX:'auto',maxHeight:420,overflowY:'auto'}}>
-        <table style={tableStyle}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={tableStyle}>
           <thead><tr style={{textAlign:'left',background:'#F8FAFC'}}>
             <th style={cellStyle}>Date</th><th style={cellStyle}>Invoice #</th>
             <th style={cellStyle}>Customer</th><th style={{...cellStyle,textAlign:'right'}}>Reimbursement billed</th>
@@ -149,6 +154,7 @@ export default function ProductsBillingPanel({products=[],invoices=[]}) {
             </td></tr>}
           </React.Fragment>)}</tbody>
         </table>
+</div>
       </div>
       {!filteredRefunds.length&&<div style={{padding:'10px 0',...smallText}}>No reimbursable invoice lines match the selected period and search.</div>}
     </div>

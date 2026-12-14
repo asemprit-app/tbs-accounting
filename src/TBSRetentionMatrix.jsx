@@ -68,7 +68,8 @@ export default function TBSRetentionMatrix({services,payrollRuns,payrollLines,as
      </label>)}
    </div>
    <div style={{overflowX:'auto',border:'1px solid #E2E8F0',borderRadius:7}}>
-     <table style={{borderCollapse:'separate',borderSpacing:0,whiteSpace:'nowrap',fontSize:12,width:'max-content',minWidth:'100%'}}>
+     <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'separate',borderSpacing:0,whiteSpace:'nowrap',fontSize:12,width:'max-content',minWidth:'100%'}}>
        <thead>
          <tr>
            <th rowSpan={2} style={{...header,textAlign:'left',position:'sticky',left:0,zIndex:3,minWidth:100,background:'#F2F5FA'}}>
@@ -115,6 +116,7 @@ export default function TBSRetentionMatrix({services,payrollRuns,payrollLines,as
          <td style={td}>{displayedRows.length} períodos</td>
        </tr></tbody>
      </table>
+</div>
    </div>
    {displayedRows.length===0&&<p style={{fontSize:12,color:'#64748B'}}>No hay datos para estos filtros.</p>}
    <p style={{fontSize:11.5,color:'#64748B',margin:'10px 0 0',lineHeight:1.5}}>

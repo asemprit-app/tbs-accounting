@@ -58,7 +58,8 @@ export default function TBSEmployeeRetentions({clientId,employees=[],payrollRuns
 
   const valuesTable=(rows,{includeEmployee=false,includeDate=false,includePeriod=true,showButton=false}={})=>
     <div style={{overflowX:'auto',border:'1px solid #E6EAF0',borderRadius:7}}>
-      <table style={{borderCollapse:'collapse',width:'max-content',minWidth:'100%'}}>
+      <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'collapse',width:'max-content',minWidth:'100%'}}>
         <thead><tr>
           {includeEmployee&&<th style={{...th,textAlign:'left',position:'sticky',left:0,zIndex:1}}>Empleado</th>}
           {includeDate&&<th style={{...th,textAlign:'left'}}>Fecha de pago</th>}
@@ -88,6 +89,7 @@ export default function TBSEmployeeRetentions({clientId,employees=[],payrollRuns
           {showButton&&<td style={td}></td>}
         </tr></tfoot>
       </table>
+</div>
     </div>;
 
   return <section style={{border:'1px solid #E2E5E9',borderRadius:9,padding:16,background:'#fff',marginBottom:16}}

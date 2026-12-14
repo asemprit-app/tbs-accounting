@@ -2053,7 +2053,8 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
       )}
 
       <Card>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px' }}>Month</th><th style={{ padding: '6px 4px' }}>Sales</th><th style={{ padding: '6px 4px' }}>Expenses</th><th style={{ padding: '6px 4px' }}>Other Income</th><th style={{ padding: '6px 4px' }}>Net Income</th>
           </tr></thead>
@@ -2069,6 +2070,7 @@ function Dashboard({ summary, transactions, invoices, accounts, journalEntries, 
             ))}
           </tbody>
         </table>
+</div>
         {byMonth.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>Add transactions and invoices to see the trend.</div>}
       </Card>
     </div>
@@ -3038,7 +3040,8 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
             </select>
           </label>
         </div>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
               <th style={{ padding: '6px 4px' }}>
@@ -3128,6 +3131,7 @@ function TransactionsView({ transactions, setTransactions, confirmTransactionImp
             ))}
           </tbody>
         </table>
+</div>
         {combinedRows.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>{transactions.length === 0 ? 'No transactions yet. Add the first one above.' : 'No transactions match these filters.'}</div>}
         {combinedRows.length > 0 && (
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 12, fontSize: 14 }}>
@@ -3812,7 +3816,8 @@ function ServicesView({ clientId, services, setServices, employees, businessName
       </Card>
 
       <Card>
-        <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             {th('employeeName', 'Resource')}
             {th('resourceType', 'Resource Type')}
@@ -3973,6 +3978,7 @@ function ServicesView({ clientId, services, setServices, employees, businessName
             </tfoot>
           )}
         </table>
+</div>
         {sortedServices.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>
           {services.length === 0 ? 'No service entries yet.' : 'No service entries match the selected payment period.'}
         </div>}
@@ -4068,7 +4074,8 @@ function ConsolidatedServiceCheckModal({ clientId, services, businessName, onClo
             <button style={iconBtn} onClick={()=>setSelectedIds(selectedIds.length===invoices.length?[]:invoices.map(s=>s.id))}>{selectedIds.length===invoices.length?'Clear selection':'Select all'}</button>
           </div>
           <div style={{overflowX:'auto',border:'1px solid #E2E8F0',borderRadius:6}}>
-            <table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{width:'100%',borderCollapse:'collapse',fontSize:13}}>
               <thead><tr style={{background:'#17365D',color:'#fff',textAlign:'left'}}>
                 <th style={{padding:9}}>Select</th><th style={{padding:9}}>Invoice #</th><th style={{padding:9}}>Date</th>
                 <th style={{padding:9,textAlign:'right'}}>Gross</th><th style={{padding:9,textAlign:'right'}}>Retention</th>
@@ -4082,6 +4089,7 @@ function ConsolidatedServiceCheckModal({ clientId, services, businessName, onClo
                 <td style={{padding:9,textAlign:'right',fontWeight:600}}>{money(s.netPay)}</td>
               </tr>)}</tbody>
             </table>
+</div>
           </div>
           <div style={{background:'#F2F5FA',padding:14,marginTop:14,borderRadius:6,display:'flex',justifyContent:'space-between',alignItems:'center'}}>
             <span>{selected.length} invoices selected</span><strong style={{fontSize:18,color:'#17365D'}}>Check total: {money(selectedTotal)}</strong>
@@ -4262,7 +4270,8 @@ function ReceiptRegisterModal({ services, businessName, sendingEmail, replyToEma
 
         <div id="invoice-content-only" className="tbs-register-document">
         <ReportHeader businessName={businessName} reportName="Receipt Register" periodStart={dateFrom || rows[0]?.date} periodEnd={dateTo || rows[rows.length - 1]?.date} logoUrl={null} />
-        <table style={{ width: '100%', fontSize: 11.5, borderCollapse: 'collapse', marginBottom: 16 }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 11.5, borderCollapse: 'collapse', marginBottom: 16 }}>
           <thead><tr style={{ borderBottom: '1px solid #999', textAlign: 'left' }}>
             <th style={{ padding: '4px 4px' }}>Resource</th>
             <th style={{ padding: '4px' }}>Resource Type</th>
@@ -4323,6 +4332,7 @@ function ReceiptRegisterModal({ services, businessName, sendingEmail, replyToEma
             </tfoot>
           )}
         </table>
+</div>
         {rows.length === 0 && <div style={{ padding: 14, color: '#6B7280', fontSize: 13 }}>No service entries match the selected period.</div>}
         </div>
       </div>
@@ -4527,7 +4537,8 @@ function ProductsView({ products, setProducts, invoices = [] }) {
       </Card>
 
       <Card>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleProdSort('name')}>Name {prodSort.column === 'name' ? (prodSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleProdSort('description')}>Description {prodSort.column === 'description' ? (prodSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
@@ -4565,6 +4576,7 @@ function ProductsView({ products, setProducts, invoices = [] }) {
             ))}
           </tbody>
         </table>
+</div>
         {products.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No products or services yet.</div>}
       </Card>
     </div>
@@ -5516,7 +5528,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
         </div>
         <div style={{ marginTop: 12, fontSize: 13, fontWeight: 700 }}>Open at {agingAsOf}: {agingRows.length} invoices · {money(agingRows.reduce((sum, row) => sum + row.balance, 0))}</div>
         <div style={{ overflowX: 'auto', marginTop: 8 }}>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
             <thead><tr style={{ borderBottom: '1px solid #E2E5E9', textAlign: 'left', color: '#6B7280' }}>
               <th style={{ padding: 7 }}>Invoice</th><th style={{ padding: 7 }}>Customer</th><th style={{ padding: 7 }}>Invoice date</th>
               <th style={{ padding: 7, textAlign: 'right' }}>Total</th><th style={{ padding: 7, textAlign: 'right' }}>Paid by cutoff</th>
@@ -5533,6 +5546,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
               ))}
             </tbody>
           </table>
+</div>
           {agingRows.length === 0 && <div style={{ padding: 10, fontSize: 13, color: '#6B7280' }}>No outstanding invoices as of this date.</div>}
         </div>
         <div style={{ fontSize: 11, color: '#64748B', marginTop: 8 }}>Undated legacy payments, if any, are treated as previously paid because their payment dates are unavailable.</div>
@@ -5556,7 +5570,8 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
         <div style={{fontSize:12,color:'#52647B',marginBottom:10}}>
           The invoice Status and payment controls reflect today. The historical balance and Aging columns below use the selected Accounts Receivable Aging date ({agingAsOf}).
         </div>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead>
             <tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
               <th style={{ padding: '6px 4px', width: 34 }}>
@@ -5643,6 +5658,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
             </tfoot>
           )}
         </table>
+</div>
         {filteredInvoices.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>{invoices.length === 0 ? 'No invoices yet.' : 'No invoices match these filters.'}</div>}
       </Card>
 
@@ -5840,7 +5856,8 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
           </div>
         </div>
 
-        <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginBottom: 16 }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginBottom: 16 }}>
           <thead><tr style={{ background: '#3B3F45', color: '#fff', textAlign: 'left' }}>
             <th style={{ padding: '8px 10px' }}>{t.items}</th>
             {isEs ? (
@@ -5879,6 +5896,7 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
             ))}
           </tbody>
         </table>
+</div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
           <div style={{ width: 240 }}>
@@ -5917,7 +5935,8 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
         {payments.length > 0 && (
           <div style={{ marginTop: 18 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: '#1F2933', marginBottom: 6 }}>{t.payments}</div>
-            <table style={{ width: '100%', fontSize: 11.5, borderCollapse: 'collapse' }}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 11.5, borderCollapse: 'collapse' }}>
               <thead>
                 <tr style={{ background: '#F3F4F6', color: '#4B5563', textAlign: 'left' }}>
                   <th style={{ padding: '6px 8px' }}>{t.paymentDate}</th>
@@ -5937,6 +5956,7 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
                 ))}
               </tbody>
             </table>
+</div>
           </div>
         )}
 
@@ -6202,7 +6222,8 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
       </Card>
 
       <Card>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('name')}>Customer {custSort.column === 'name' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
             <th style={{ padding: '6px 4px', cursor: 'pointer', userSelect: 'none' }} onClick={() => toggleCustSort('email')}>Email {custSort.column === 'email' ? (custSort.dir === 'asc' ? '▲' : '▼') : ''}</th>
@@ -6283,6 +6304,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
             </tfoot>
           )}
         </table>
+</div>
         {sortedNames.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No customers match the current filter.</div>}
       </Card>
     </div>
@@ -6476,7 +6498,8 @@ function CustomerStatementModal({ statement, customers, invoices, invoiceTotal, 
             </div>
           </div>
 
-          <table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse', marginBottom: 16 }}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 12.5, borderCollapse: 'collapse', marginBottom: 16 }}>
             <thead>
               <tr style={{ borderBottom: '1px solid #ccc', textAlign: 'left', color: '#4B5563' }}>
                 <th style={{ padding: '6px 4px' }}>Date</th>
@@ -6512,6 +6535,7 @@ function CustomerStatementModal({ statement, customers, invoices, invoiceTotal, 
               )}
             </tbody>
           </table>
+</div>
 
           <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
             <div style={{ width: 280, borderTop: '2px solid #1F2933', paddingTop: 8 }}>
@@ -7336,7 +7360,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
             </div>
           </div>
           <div style={{ overflowX: 'auto' }}>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid #E2E5E9', textAlign: 'left' }}>
                   <th style={{ padding: '7px 6px' }}>Date</th>
@@ -7360,6 +7385,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
                 ))}
               </tbody>
             </table>
+</div>
           </div>
           {uncategorizedTransactions.length === 0 && (
             <div style={{ fontSize: 14, color: '#6B7280', padding: '12px 4px 4px' }}>No uncategorized transactions in this period.</div>
@@ -7523,7 +7549,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
             const clients = Object.keys(byClient);
             const totals = buckets.reduce((acc, b) => ({ ...acc, [b]: clients.reduce((s, c) => s + byClient[c][b], 0) }), {});
             return (
-              <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+              <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
                 <thead><tr style={{ textAlign: 'right', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
                   <th style={{ textAlign: 'left', padding: '4px' }}>Customer</th>
                   {buckets.map(b => <th key={b} style={{ padding: '4px' }}>{b}</th>)}
@@ -7550,6 +7577,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
                   </tr></tfoot>
                 )}
               </table>
+</div>
             );
           })()}
         </Card>
@@ -7582,7 +7610,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
           const totalDebit = trialRows.reduce((s, r) => s + r.debit, 0);
           const totalCredit = trialRows.reduce((s, r) => s + r.credit, 0);
           return (
-            <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
               <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
                 <th style={{ padding: '6px 4px' }}>Code</th><th style={{ padding: '6px 4px' }}>Account</th>
                 <th style={{ padding: '6px 4px' }}>Type</th>
@@ -7608,13 +7637,15 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
                 </tr>
               </tfoot>
             </table>
+</div>
           );
         })()}
       </Card>
 
       <Card style={{ marginBottom: 20, display: visibleReports.includes('open_invoices') ? 'block' : 'none' }}>
         <div style={{ fontWeight: 700, marginBottom: 4 }}>Open Invoices — as of {to}</div>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px' }}>Invoice</th><th style={{ padding: '6px 4px' }}>Customer</th><th style={{ padding: '6px 4px' }}>Date</th>
             <th style={{ padding: '6px 4px' }}>Total</th><th style={{ padding: '6px 4px' }}>Balance</th><th style={{ padding: '6px 4px' }}>Status</th>
@@ -7636,6 +7667,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
             })}
           </tbody>
         </table>
+</div>
         {openInvoicesForExport.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No open invoices as of this period.</div>}
       </Card>
 
@@ -7648,7 +7680,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
           const { rows } = getReportData('unreconciled');
           return (
             <>
-              <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+              <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
                 <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
                   <th style={{ padding: '6px 4px' }}>Date</th><th style={{ padding: '6px 4px' }}>Description</th>
                   <th style={{ padding: '6px 4px' }}>Amount</th><th style={{ padding: '6px 4px' }}>Account</th><th style={{ padding: '6px 4px' }}>Last approved period</th>
@@ -7665,6 +7698,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
                   ))}
                 </tbody>
               </table>
+</div>
               {rows.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>Nothing pending — every approved period has all its transactions checked off.</div>}
             </>
           );
@@ -7728,7 +7762,8 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
               <div style={{ fontSize: 13, color: '#6B7280', marginBottom: 12 }}>
                 {mode === 'period' ? `Activity from ${from} to ${to}` : `Balance as of ${to}`} — {items.length} item{items.length === 1 ? '' : 's'}
               </div>
-              <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+              <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
                 <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
                   <th style={{ padding: '4px' }}>Date</th><th style={{ padding: '4px' }}>Description</th>
                   <th style={{ padding: '4px' }}>Source</th><th style={{ padding: '4px', textAlign: 'right' }}>Amount</th>
@@ -7750,6 +7785,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
                   ))}
                 </tbody>
               </table>
+</div>
               {items.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No transactions or journal entries behind this number.</div>}
               <div style={{ borderTop: '1px solid #E2E5E9', marginTop: 10, paddingTop: 8, display: 'flex', flexDirection: 'column', gap: 6, fontWeight: 700, fontSize: 14 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>Period activity</span><span>{money(total)}</span></div>
@@ -7884,7 +7920,9 @@ function ChartOfAccountsView({ accounts, setAccounts, confirmAccountImpact, isMa
       {grouped.map(g => g.rows.length > 0 && (
         <Card key={g.type} style={{ marginBottom: 16 }}>
           <div style={{ fontWeight: 600, marginBottom: 10 }}>{g.type}</div>
-          <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+            <thead><tr style={{textAlign:'left',color:'#6B7280',borderBottom:'1px solid #E2E5E9'}}><th style={{padding:'6px 4px'}}>Code</th><th style={{padding:'6px 4px'}}>Account</th><th style={{padding:'6px 4px'}}>Type</th>{isMaster&&<th style={{padding:'6px 4px'}}>Actions</th>}</tr></thead>
             <tbody>
               {g.rows.map(a => (
                 <tr key={a.code} style={{ borderBottom: '1px solid #F0F1F3' }}>
@@ -7925,6 +7963,7 @@ function ChartOfAccountsView({ accounts, setAccounts, confirmAccountImpact, isMa
               ))}
             </tbody>
           </table>
+</div>
         </Card>
       ))}
       {accounts.length === 0 && <Card><div style={{ fontSize: 14, color: '#6B7280' }}>No accounts yet.</div></Card>}
@@ -8010,7 +8049,8 @@ function RulesView({ rules, setRules, accounts }) {
       </Card>
 
       <Card>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px' }}>Keyword</th><th style={{ padding: '6px 4px' }}>Account</th><th style={{ padding: '6px 4px' }}>Mode</th><th></th>
           </tr></thead>
@@ -8025,6 +8065,7 @@ function RulesView({ rules, setRules, accounts }) {
             ))}
           </tbody>
         </table>
+</div>
         {filteredRules.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>{rules.length === 0 ? 'No rules yet.' : 'No rules match these filters.'}</div>}
       </Card>
     </div>
@@ -9728,7 +9769,8 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
         {sortedRules.length > 0 && (
           <div style={{ marginTop: 14, borderTop: '1px solid #E2E5E9', paddingTop: 10 }}>
             <div style={{ fontWeight: 600, fontSize: 13, marginBottom: 6 }}>Rule history</div>
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
               <thead><tr style={{ textAlign: 'left', color: '#6B7280' }}>
                 <th style={{ padding: '4px' }}>Employee</th><th style={{ padding: '4px' }}>Effective From</th>
                 <th style={{ padding: '4px', textAlign: 'right' }}>Worked hrs</th>
@@ -9748,6 +9790,7 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
                 ))}
               </tbody>
             </table>
+</div>
           </div>
         )}
       </Card>
@@ -9792,7 +9835,8 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
           <div style={{ fontWeight: 600 }}>Current balances</div>
           <button onClick={() => setShowBalanceReport(true)} style={{ ...iconBtn, display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /> Leave Balance Report</button>
         </div>
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
           <thead>
             <tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
               <th style={{ padding: '6px 4px' }}>Employee</th>
@@ -9814,6 +9858,7 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
             ))}
           </tbody>
         </table>
+</div>
       </Card>
 
       <Card style={{ marginBottom: 18 }}>
@@ -9877,7 +9922,8 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
           <span style={{ fontSize: 11.5, color: '#6B7280', paddingBottom: 5 }}>{rows.length} transaction{rows.length === 1 ? '' : 's'}</span>
         </div>
 
-        <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
           <thead>
             <tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
               <th style={{ padding: '5px 4px' }}>Date</th><th style={{ padding: '5px 4px' }}>Employee</th>
@@ -9929,6 +9975,7 @@ function LeaveTrackingView({ employees, leaveEntries, setLeaveEntries, payrollRu
             })}
           </tbody>
         </table>
+</div>
         {rows.length === 0 && <div style={{ padding: 10, color: '#6B7280', fontSize: 13 }}>No leave transactions match the selected filters.</div>}
       </Card>
 
@@ -9966,7 +10013,8 @@ function LeaveBalanceReportModal({ rows, businessName, asOf, onClose }) {
             <div><div style={{ fontWeight: 700, fontSize: 18 }}>{businessName}</div><div style={{ color: '#6B7280', fontSize: 12 }}>Vacation & Sick Leave Balance Report</div></div>
             <div style={{ textAlign: 'right', fontSize: 12 }}><span style={{ color: '#6B7280' }}>As of </span><strong>{asOf}</strong></div>
           </div>
-          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
             <thead><tr style={{ background: '#F3F4F6', textAlign: 'left' }}>
               <th style={{ padding: '7px' }}>Employee</th>
               <th style={{ padding: '7px', textAlign: 'right' }}>Worked Hours This Month</th>
@@ -9984,6 +10032,7 @@ function LeaveBalanceReportModal({ rows, businessName, asOf, onClose }) {
               </tr>
             ))}</tbody>
           </table>
+</div>
         </div>
       </div>
       <style>{`@media print {
@@ -10184,7 +10233,8 @@ function EmployeesTab({ employees, setEmployees }) {
       </Card>
 
       <Card>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px' }}>Name</th><th style={{ padding: '6px 4px' }}>Resource Type</th><th style={{ padding: '6px 4px' }}>Pay type</th>
             <th style={{ padding: '6px 4px' }}>Rate</th><th style={{ padding: '6px 4px' }}>PR Tax %</th><th style={{ padding: '6px 4px' }}>SINOT %</th><th style={{ padding: '6px 4px' }}>Email</th><th style={{ padding: '6px 4px' }}>Status</th><th></th>
@@ -10231,6 +10281,7 @@ function EmployeesTab({ employees, setEmployees }) {
             ))}
           </tbody>
         </table>
+</div>
         {employees.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No employees yet.</div>}
       </Card>
     </div>
@@ -10496,7 +10547,8 @@ function PayrollRunsList({ payrollRuns, setPayrollRuns, payrollLines, setPayroll
         </Card>
       )}
       <Card>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px' }}>Period</th><th style={{ padding: '6px 4px' }}>Pay date</th>
             <th style={{ padding: '6px 4px' }}>Employees</th><th style={{ padding: '6px 4px' }}>Gross</th>
@@ -10534,6 +10586,7 @@ function PayrollRunsList({ payrollRuns, setPayrollRuns, payrollLines, setPayroll
             })}
           </tbody>
         </table>
+</div>
         {filteredPayrollRuns.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>
           {payrollRuns.length === 0 ? 'No payroll runs yet.' : 'No payroll runs match the selected payment period.'}
         </div>}
@@ -10708,7 +10761,8 @@ function PayrollRunDetail({ clientId, runId, payrollRuns, setPayrollRuns, payrol
       </Card>
 
       <Card>
-        <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '4px' }}>Employee</th>
             <th style={{ padding: '4px' }}>Hours</th>
@@ -10799,6 +10853,7 @@ function PayrollRunDetail({ clientId, runId, payrollRuns, setPayrollRuns, payrol
             </tfoot>
           )}
         </table>
+</div>
         {linesForRun.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No employees added to this run yet — use the dropdown above.</div>}
       </Card>
       {payStubLineId && (
@@ -10865,7 +10920,8 @@ function PayStubContent({ line, run, emp, businessName, logoDataUri, contentId =
           </div>
 
           {hourRows.length > 0 && (
-            <table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginBottom: 16 }}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 13, borderCollapse: 'collapse', marginBottom: 16 }}>
               <thead><tr style={{ background: '#3B3F45', color: '#fff', textAlign: 'left' }}>
                 <th style={{ padding: '6px 8px' }}>Hour Type</th>
                 <th style={{ padding: '6px 8px', textAlign: 'right' }}>Hours</th>
@@ -10890,6 +10946,7 @@ function PayStubContent({ line, run, emp, businessName, logoDataUri, contentId =
                 </tr>
               </tfoot>
             </table>
+</div>
           )}
 
           <div style={{ display: 'flex', justifyContent: 'space-between' }}>
@@ -11331,7 +11388,8 @@ function PayrollRegisterModal({ runId, payrollRuns, payrollLines, employees, bus
         <div style={{ fontSize: 12, color: '#6B7280', marginBottom: 12 }}>
           Payroll runs included: <strong>{selectedRuns.length}</strong>
         </div>
-        <table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse', marginBottom: 16 }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 11, borderCollapse: 'collapse', marginBottom: 16 }}>
           <thead><tr style={{ borderBottom: '1px solid #999', textAlign: 'left' }}>
             <th style={{ padding: '4px 4px' }}>Employee</th>
             <th style={{ padding: '4px' }}>Pay Date</th>
@@ -11389,6 +11447,7 @@ function PayrollRegisterModal({ runId, payrollRuns, payrollLines, employees, bus
             </tfoot>
           )}
         </table>
+</div>
         {lines.length > 0 && <div style={{ fontSize: 11, color: '#64748B', marginBottom: 10 }}>Totals reflect all payroll lines in the selected period. Pay Rate is not totaled because individual employee rates are not additive; FICA is the sum of Social Security and Medicare.</div>}
         {lines.length === 0 && <div style={{ padding: 14, color: '#6B7280', fontSize: 13 }}>No payroll lines match the selected period.</div>}
         </div>
@@ -11669,7 +11728,8 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
         </Card>
       )}
       <Card style={{ marginBottom: 20 }}>
-        <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+        <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
           <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
             <th style={{ padding: '6px 4px' }}>
               <input type="checkbox" checked={reconciliations.length > 0 && reconciliations.every(r => selected.includes(r.id))} onChange={toggleSelectAll} />
@@ -11722,6 +11782,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
             })}
           </tbody>
         </table>
+</div>
         {reconciliations.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No reconciliations yet.</div>}
       </Card>
 
@@ -11876,7 +11937,8 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                 )}
                 {reviewFiltersActive && <span style={{ fontSize: 12, color: '#6B7280', alignSelf: 'center' }}>{filteredPeriodTx.length} of {periodTx.length} shown</span>}
               </div>
-              <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
+              <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
                 <thead><tr style={{ textAlign: 'left', color: '#6B7280', borderBottom: '1px solid #E2E5E9' }}>
                   <th style={{ padding: '4px' }}>
                     <input type="checkbox" disabled={approvedReadOnly} checked={filteredPeriodTx.length > 0 && filteredPeriodTx.every(t => currentVerified.includes(t.id))} onChange={() => toggleVerifiedAll(filteredPeriodTx)} />
@@ -11914,6 +11976,7 @@ function ReconciliationView({ reconciliations, setReconciliations, transactions,
                   ))}
                 </tbody>
               </table>
+</div>
               {periodTx.length === 0 && <div style={{ fontSize: 14, color: '#6B7280', padding: 8 }}>No transactions found for this account and period.</div>}
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 12 }}>
                 <button onClick={() => setReviewingId(null)} style={iconBtn}>Close</button>

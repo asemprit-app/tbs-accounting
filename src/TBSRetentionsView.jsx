@@ -360,7 +360,8 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
           Los pagos combinados se descuentan en la matriz superior; este detalle no debe usarse
           para determinar el saldo consolidado de FICA o SINOT.
         </p>
-        <div style={{overflowX:'auto'}}><table style={{borderCollapse:'collapse',width:'100%',fontSize:12.5}}>
+        <div style={{overflowX:'auto'}}><div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'collapse',width:'100%',fontSize:12.5}}>
           <thead><tr style={{background:'#F5F7FA'}}>
             {['Período','Concepto original','Obligación','Pago registrado en esa categoría'].map(x=>
               <th key={x} style={cell}>{x}</th>)}
@@ -378,7 +379,8 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
             <td style={{...cell,textAlign:'right'}}>{fmt(r.accrued)}</td>
             <td style={{...cell,textAlign:'right'}}>{fmt(r.paid)}</td>
           </tr>)}</tbody>
-        </table></div>
+        </table>
+</div></div>
       </details>
       <div style={surface}>
         <h3 style={{margin:'0 0 8px',fontSize:17}}>
@@ -426,7 +428,8 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
         {assessmentMessage&&<p role="status" style={{fontSize:12,color:assessmentMessage.startsWith('No se')||assessmentMessage.startsWith('Error')?'#B00020':'#0F6E56'}}>
           {assessmentMessage}</p>}
         <div style={{overflowX:'auto',marginTop:15}}>
-          <table style={{borderCollapse:'collapse',width:'100%',fontSize:12.5}}>
+          <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'collapse',width:'100%',fontSize:12.5}}>
             <thead><tr style={{background:'#F5F7FA'}}>
               {['Período','Concepto','Importe','Vencimiento','Referencia','Notas','Acciones'].map(x=>
                 <th key={x} style={cell}>{x}</th>)}
@@ -441,6 +444,7 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
               </td>
             </tr>)}</tbody>
           </table>
+</div>
         </div>
         {!visibleAssessments.length&&<p style={{fontSize:12,color:'#64748B'}}>
           Todavía no hay obligaciones determinadas para el período seleccionado.</p>}
@@ -490,7 +494,8 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
         </button>
         {showHistory && <>
           <div style={{overflowX:'auto',marginTop:10}}>
-            <table style={{borderCollapse:'collapse',width:'100%',fontSize:12.5}}>
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table style={{borderCollapse:'collapse',width:'100%',fontSize:12.5}}>
               <thead><tr style={{background:'#F5F7FA'}}>
                 {['Fecha','Período','Retención','Pagado','Referencia','Notas','Acciones'].map(x=>
                   <th key={x} style={cell}>{x}</th>)}
@@ -506,6 +511,7 @@ export default function RetentionsView({clientId,services,payrollRuns,payrollLin
                 </td>
               </tr>)}</tbody>
             </table>
+</div>
           </div>
           {visiblePayments.length===0 && <p style={{fontSize:13,color:'#64748B'}}>Todavía no hay pagos registrados para este filtro.</p>}
         </>}

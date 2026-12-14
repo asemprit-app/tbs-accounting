@@ -1,0 +1,50 @@
+/* Freeze the entire table-header group, including multi-row headings.
+   A bounded, two-axis scroll region keeps headers visible without changing
+   the surrounding screen, filters, totals or pagination. */
+@media screen {
+  .tbs-table-scroll {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    max-height: min(66vh, 640px);
+    overflow: auto;
+    box-sizing: border-box;
+    overscroll-behavior-inline: contain;
+  }
+  .tbs-table-scroll:focus-visible {
+    outline: 2px solid #557DA5;
+    outline-offset: -2px;
+  }
+  .tbs-table-scroll > table > thead {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    background: #fff;
+    box-shadow: 0 1px 0 #DDE5EE;
+  }
+  /* Leave existing row and cell colors, sorting, and frozen first columns
+     intact. The white header-group background prevents data bleeding through
+     any uncolored cells while the body scrolls. */
+  .tbs-table-scroll > table > thead > tr > th {
+    background-clip: padding-box;
+  }
+}
+/* No scroll clipping or sticky elements in printed reports or browser PDFs.
+   Keep the native table-header-group so long reports can repeat headings. */
+@media print {
+  .tbs-table-scroll {
+    display: contents !important;
+    max-height: none !important;
+    overflow: visible !important;
+  }
+  .tbs-table-scroll > table > thead {
+    position: static !important;
+    display: table-header-group !important;
+    box-shadow: none !important;
+  }
+  .tbs-table-scroll > table > thead th,
+  .tbs-table-scroll > table > tbody td,
+  .tbs-table-scroll > table > tfoot td {
+    position: static !important;
+  }
+}

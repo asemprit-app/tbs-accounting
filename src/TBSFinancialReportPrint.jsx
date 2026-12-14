@@ -84,7 +84,8 @@ export default function TBSFinancialReportPrint({
               </div>}
               <div style={{borderBottom:'2px solid #B08D57',marginTop:15}}/>
             </div>
-            <table className="tbs-report-table"
+            <div className="tbs-table-scroll" tabIndex={0}>
+<table className="tbs-report-table"
               style={{width:'100%',fontSize:landscape?11:12,borderCollapse:'collapse',tableLayout:'fixed'}}>
               <colgroup>{subHeader.map((_,ci)=><col key={ci}
                 style={{width:ci===1 && subHeader.length>=3?'34%':
@@ -126,6 +127,7 @@ export default function TBSFinancialReportPrint({
                   style={{padding:14,color:'#64748B'}}>No entries for the selected period.</td></tr>}
               </tbody>
             </table>
+</div>
             <div style={{fontSize:10,color:'#64748B',marginTop:14,
               paddingTop:8,borderTop:'1px solid #E2E5E9'}}>
               Financial Reports · Amounts in USD · All monetary columns show $ and two decimals
