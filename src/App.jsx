@@ -813,12 +813,12 @@ export default function App() {
   const [requiresPasswordSetup, setRequiresPasswordSetup] = useState(() => new URLSearchParams(window.location.search).get('setup') === 'staff');
   const [addClientBusy, setAddClientBusy] = useState(false);
 
-  async function addClient(name) {
+  async function addClient(name, financialReportsRequired = true) {
     const trimmed = (name || '').trim();
     if (!trimmed) return;
     setAddClientBusy(true);
     try {
-      const { data, error } = await supabase.from('clients').insert({ name: trimmed }).select().single();
+      const { data, error } = await supabase.from('clients').insert({ name: trimmed, financial_reports_required: financialReportsRequired }).select().single();
       if (error) { alert('Could not create the client: ' + error.message); return; }
       await supabase.rpc('sync_chart_of_accounts_from_tbs');
       setClients(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
@@ -829,10 +829,10 @@ export default function App() {
     }
   }
 
-  async function editClient(id, name) {
+  async function editClient(id, name, financialReportsRequired = true) {
     const trimmed = (name || '').trim();
     if (!id || !trimmed) return false;
-    const { data, error } = await supabase.from('clients').update({ name: trimmed }).eq('id', id).select().single();
+    const { data, error } = await supabase.from('clients').update({ name: trimmed, financial_reports_required: financialReportsRequired }).eq('id', id).select().single();
     if (error) {
       alert('Could not update the client: ' + error.message);
       return false;
@@ -1630,7 +1630,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         ) : (
         <>
         {tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
-        {isStaff && tab === 'monthly-close' && <TBSControlCenter clientId={selectedClientId} view="close" />}
+        {isStaff && tab === 'monthly-close' && <TBSControlCenter clientId={selectedClientId} view="close" financialReportsRequired={clients.find(c=>c.id===selectedClientId)?.financial_reports_required!==false} />}
         {isSupervisor && tab === 'monthly-close-overview' && <TBSMonthlyCloseOverview clients={clients}
           onOpenClient={(id,period)=>{
             window.sessionStorage.setItem('tbs_open_close_month_once',period);
@@ -1730,6 +1730,9 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
   const [newClientName, setNewClientName] = useState('');
   const [editingClient, setEditingClient] = useState(false);
   const [editClientName, setEditClientName] = useState('');
+  const [editReportsRequired,setEditReportsRequired]=useState(true);
+  const [newReportsRequired,setNewReportsRequired]=useState(true);
+  const [editingClientId,setEditingClientId]=useState(null);
   const [showClientAccess, setShowClientAccess] = useState(false);
   const [accessEmail, setAccessEmail] = useState('');
   const [accessPassword, setAccessPassword] = useState('');
@@ -1785,13 +1788,16 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     const client = clients.find(c => c.id === selectedClientId);
     if (!client) return;
     setEditClientName(client.name || '');
+    setEditReportsRequired(client.financial_reports_required!==false);
+    setEditingClientId(client.id);
     setEditingClient(true);
     setAddingClient(false);
   }
 
   async function submitEditClient() {
     if (!editClientName.trim()) return;
-    const ok = await onEditClient(selectedClientId, editClientName);
+    if(editingClientId!==selectedClientId){setEditingClient(false);return;}
+    const ok = await onEditClient(editingClientId, editClientName,editReportsRequired);
     if (ok) {
       setEditingClient(false);
       setEditClientName('');
@@ -1811,7 +1817,8 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
 
   function submitNewClient() {
     if (!newClientName.trim()) return;
-    onAddClient(newClientName);
+    onAddClient(newClientName,newReportsRequired);
+    setNewReportsRequired(true);
     setNewClientName('');
     setAddingClient(false);
   }
@@ -1851,7 +1858,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
           </select>
           {!addingClient && !editingClient && (
             <div style={{ margin: '0 10px 16px', display: 'flex', gap: 6 }}>
-              <button onClick={() => setAddingClient(true)} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, background: 'transparent', color: '#fff', border: '1px dashed rgba(255,255,255,0.4)', borderRadius: 6, padding: '5px 6px', cursor: 'pointer', fontSize: 11 }}>
+              <button onClick={() => {setNewReportsRequired(true);setAddingClient(true);}} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, background: 'transparent', color: '#fff', border: '1px dashed rgba(255,255,255,0.4)', borderRadius: 6, padding: '5px 6px', cursor: 'pointer', fontSize: 11 }}>
                 <Plus size={12} /> New
               </button>
               <button onClick={beginEditClient} style={{ flex: 1, background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 6, padding: '5px 6px', cursor: 'pointer', fontSize: 11 }}>
@@ -1887,6 +1894,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
               <input autoFocus placeholder="Client name" value={newClientName} onChange={e => setNewClientName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') submitNewClient(); if (e.key === 'Escape') { setAddingClient(false); setNewClientName(''); } }}
                 style={{ fontSize: 13, borderRadius: 6, border: 'none', padding: '6px 8px' }} />
+              <label style={{fontSize:12,display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={newReportsRequired} onChange={e=>setNewReportsRequired(e.target.checked)}/> Financial reports required</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button onClick={submitNewClient} disabled={addClientBusy} style={{ flex: 1, background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 8px', cursor: 'pointer', fontSize: 12 }}>
                   {addClientBusy ? 'Creating…' : 'Create'}
@@ -1898,10 +1906,12 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
 
           {editingClient && (
             <div style={{ margin: '0 10px 16px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-              <div style={{ fontSize: 11, opacity: 0.8 }}>Edit selected client</div>
+              <div style={{ fontSize: 11, opacity: 0.8 }}>Client profile — {clients.find(c=>c.id===editingClientId)?.name}</div>
               <input autoFocus placeholder="Client name" value={editClientName} onChange={e => setEditClientName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') submitEditClient(); if (e.key === 'Escape') { setEditingClient(false); setEditClientName(''); } }}
                 style={{ fontSize: 13, borderRadius: 6, border: 'none', padding: '6px 8px' }} />
+              <label style={{fontSize:12,display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={editReportsRequired} onChange={e=>setEditReportsRequired(e.target.checked)}/> Financial reports required</label>
+              <div style={{fontSize:10,opacity:0.85}}>Uncheck if the client does not receive financial reports. Report delivery is excluded from open monthly close progress.</div>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button onClick={submitEditClient} style={{ flex: 1, background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 8px', cursor: 'pointer', fontSize: 12 }}>
                   Save

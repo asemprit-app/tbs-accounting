@@ -1,6 +1,6 @@
 import React, {useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
-import {CLOSE_TASKS,closeTaskCounts,REQUIRED_CLOSE_TASK_KEYS} from './tbsCloseRules.js';
+import {CLOSE_TASKS,closeTaskCounts,closeReportRequired} from './tbsCloseRules.js';
 import {resolveCloseTaskAssignees,defaultCloseTaskAssigneeId,DEFAULT_MONTHLY_CLOSE_RESPONSIBLE,DEFAULT_REPORT_DELIVERY_RESPONSIBLE} from './tbsMonthlyCloseAssignees.js';
 import {canRequestCloseReview,canApproveClose,reviewsForMonth,reviewCounts} from './tbsCloseReviewWorkflow.js';
 
@@ -18,7 +18,7 @@ function People({people,value,onChange,disabled=false,empty='Unassigned'}) {
   <option value="">{empty}</option>{people.map(p=><option key={p.id} value={p.id}>{p.email}</option>)}
  </select>;
 }
-export default function TBSControlCenter({clientId,view='close'}){
+export default function TBSControlCenter({clientId,view='close',financialReportsRequired=true}){
  const [month,setMonth]=useState(()=>{
    const requested=window.sessionStorage.getItem('tbs_open_close_month_once');
    if(requested&&/^\d{4}-\d{2}$/.test(requested)){
@@ -37,7 +37,8 @@ export default function TBSControlCenter({clientId,view='close'}){
  const start=month+'-01',end=endOfMonth(month);
  const periodReviews=useMemo(()=>reviewsForMonth(reviews,month),[reviews,month]);
  const counts=reviewCounts(periodReviews);
- const taskSummary=closeTaskCounts(tasks);
+ const reportRequired=closeReportRequired(financialReportsRequired,close);
+ const taskSummary=closeTaskCounts(tasks,reportRequired);
  const locked=close?.status==='CLOSED';
 
  async function load({scan=true}={}){
@@ -113,14 +114,14 @@ export default function TBSControlCenter({clientId,view='close'}){
    });
  }
  async function markReady(){
-   if(!close||!canRequestCloseReview(tasks,periodReviews)){
-     setError('Complete all ten tasks as DONE or N/A and resolve HIGH/URGENT items for this period first.');return;
+   if(!close||!canRequestCloseReview(tasks,periodReviews,reportRequired)){
+     setError('Complete all applicable tasks as DONE or N/A and resolve HIGH/URGENT items for this period first.');return;
    }
    await updateClose({status:'READY_FOR_REVIEW'});
  }
  async function approveClose(){
-   if(!canApproveClose(close,tasks,periodReviews,actorId)){
-     setError('Approval requires ten tasks DONE or N/A, no critical issues and a supervisor different from the assigned preparer.');return;
+   if(!canApproveClose(close,tasks,periodReviews,actorId,reportRequired)){
+     setError('Approval requires applicable tasks DONE or N/A, no critical issues and a supervisor different from the assigned preparer.');return;
    }
    if(!window.confirm('Approve the monthly close? The checklist will be locked and this action is audited. Accounting transactions are NOT locked.'))return;
    await updateClose({status:'CLOSED'});
@@ -170,12 +171,12 @@ export default function TBSControlCenter({clientId,view='close'}){
   {error&&<div role="alert" style={{...panel,color:'#B91C1C'}}>{error}</div>}
   {notice&&<p style={{color:'#166534'}}>{notice}</p>}
   {view==='close'?<>
-    <p style={{fontSize:13,color:'#475569'}}>Checklist of ten activities in the same order for every client. Mark DONE when verified or N/A when not applicable. Completing a task is a manual attestation, not an automatic balance validation.</p>
+    <p style={{fontSize:13,color:'#475569'}}>Checklist of activities in the same order for every client. Report delivery is excluded from progress when financial reports are not required. Mark DONE when verified or N/A when not applicable. Completing a task is a manual attestation, not an automatic balance validation.</p>
     <p style={{fontSize:12,color:'#475569'}}>Responsable predeterminado de las tareas: <strong>{DEFAULT_MONTHLY_CLOSE_RESPONSIBLE}</strong>. Excepción: <strong>Client report delivered</strong> — <strong>{DEFAULT_REPORT_DELIVERY_RESPONSIBLE}</strong>. Las asignaciones se pueden cambiar individualmente.</p>
     {!close&&<button style={btn} disabled={busy} onClick={initialize}>Create monthly close</button>}
     {close&&<div style={panel}>
       <div style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:12,flexWrap:'wrap'}}>
-        <h3 style={{margin:0}}>Monthly Close: {taskSummary.completed}/{REQUIRED_CLOSE_TASK_KEYS.length} · DONE: {taskSummary.done} · N/A: {taskSummary.notApplicable}</h3>
+        <h3 style={{margin:0}}>Monthly Close: {taskSummary.completed}/{taskSummary.total} · DONE: {taskSummary.done} · N/A: {taskSummary.notApplicable}</h3>
         <button style={{...btn,background:'#64748b'}} disabled={busy||locked} onClick={initialize}>Add missing tasks</button>
       </div>
       <label style={{display:'block',fontSize:13,marginTop:15,marginBottom:12}}>Preparer / Responsible
@@ -194,6 +195,7 @@ export default function TBSControlCenter({clientId,view='close'}){
           </tr></thead>
           <tbody>{CLOSE_TASKS.map((definition,index)=>{
             const t=tasks.find(item=>item.task_key===definition.key);
+            if(definition.key==='report'&&!reportRequired)return <tr key={definition.key} style={{background:'#F8FAFC',color:'#64748B'}}><td style={{padding:8}}>{index+1}</td><td style={{padding:8}}>{definition.title}</td><td colSpan={4} style={{padding:8}}>N/A — Financial reports not required (client profile). Excluded from progress.</td></tr>;
             return <tr key={definition.key} style={{borderBottom:'1px solid #E2E8F0',
               background:t?.status==='NOT_APPLICABLE'?'#F8FAFC':'transparent'}}>
               <td style={{padding:8,color:'#64748B'}}>{index+1}</td>
@@ -238,8 +240,8 @@ export default function TBSControlCenter({clientId,view='close'}){
         {taskSummary.pending} task(s) pending. DONE and N/A both count toward Ready for review.
       </p>}
       <div style={{display:'flex',gap:10,flexWrap:'wrap',alignItems:'center',marginTop:18}}>
-        <button style={{...btn,background:canRequestCloseReview(tasks,periodReviews)?'#17365D':'#94A3B8'}} disabled={busy||locked||!canRequestCloseReview(tasks,periodReviews)} onClick={markReady}>Ready for review</button>
-        <button style={{...btn,background:canApproveClose(close,tasks,periodReviews,actorId)?'#0F6E56':'#94A3B8'}} disabled={busy||!canApproveClose(close,tasks,periodReviews,actorId)} onClick={approveClose}>Supervisor: Approve close</button>
+        <button style={{...btn,background:canRequestCloseReview(tasks,periodReviews,reportRequired)?'#17365D':'#94A3B8'}} disabled={busy||locked||!canRequestCloseReview(tasks,periodReviews,reportRequired)} onClick={markReady}>Ready for review</button>
+        <button style={{...btn,background:canApproveClose(close,tasks,periodReviews,actorId,reportRequired)?'#0F6E56':'#94A3B8'}} disabled={busy||!canApproveClose(close,tasks,periodReviews,actorId,reportRequired)} onClick={approveClose}>Supervisor: Approve close</button>
       </div>
       {counts.critical>0&&<p style={{color:'#B91C1C',fontSize:12}}>Resolve {counts.critical} HIGH/URGENT issue(s) before submitting or approving this month.</p>}
       {locked?<p style={{color:'#166534',fontSize:12}}>Approved by {getPerson(close.reviewed_by)} on {close.closed_at?new Date(close.closed_at).toLocaleString():'—'}. Checklist locked.</p>

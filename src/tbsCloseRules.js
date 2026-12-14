@@ -15,20 +15,25 @@ export const CLOSE_TASKS=Object.freeze([
 export const REQUIRED_CLOSE_TASK_KEYS=Object.freeze(CLOSE_TASKS.map(t=>t.key));
 export const CLOSE_TASK_COMPLETE_STATUSES=Object.freeze(['DONE','NOT_APPLICABLE']);
 
-export function closeTaskCounts(tasks=[]){
+export function closeReportRequired(clientRequirement=true,close=null){
+  return close?.status==='CLOSED'?close.financial_reports_required_at_close!==false:clientRequirement!==false;
+}
+export function applicableCloseTaskKeys(reportRequired=true){return reportRequired===false?REQUIRED_CLOSE_TASK_KEYS.filter(key=>key!=='report'):REQUIRED_CLOSE_TASK_KEYS;}
+export function closeTaskCounts(tasks=[],reportRequired=true){
+  const required=applicableCloseTaskKeys(reportRequired);
   const byKey=new Map((Array.isArray(tasks)?tasks:[])
     .filter(task=>REQUIRED_CLOSE_TASK_KEYS.includes(task?.task_key))
     .map(task=>[task.task_key,task.status]));
   let done=0, notApplicable=0;
-  for(const key of REQUIRED_CLOSE_TASK_KEYS){
+  for(const key of required){
     if(byKey.get(key)==='DONE')done++;
     if(byKey.get(key)==='NOT_APPLICABLE')notApplicable++;
   }
   const completed=done+notApplicable;
-  return {done,notApplicable,completed,pending:REQUIRED_CLOSE_TASK_KEYS.length-completed,total:REQUIRED_CLOSE_TASK_KEYS.length};
+  return {done,notApplicable,completed,pending:required.length-completed,total:required.length};
 }
-export function completedCloseTaskCount(tasks=[]){return closeTaskCounts(tasks).completed;}
-export function isCloseReadyForReview(tasks=[]){return completedCloseTaskCount(tasks)===REQUIRED_CLOSE_TASK_KEYS.length;}
+export function completedCloseTaskCount(tasks=[],reportRequired=true){return closeTaskCounts(tasks,reportRequired).completed;}
+export function isCloseReadyForReview(tasks=[],reportRequired=true){return closeTaskCounts(tasks,reportRequired).pending===0;}
 export function statusAfterTaskChange(currentStatus,taskIsComplete){
   return !taskIsComplete&&currentStatus==='READY_FOR_REVIEW'?'IN_PROGRESS':currentStatus;
 }

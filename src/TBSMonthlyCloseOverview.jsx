@@ -56,7 +56,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
         const start=month+'-01';
         const [closes,reviews,staffResponse]=await Promise.all([
           pageThrough(()=>supabase.from('tbs_monthly_closes')
-            .select('id,client_id,period_start,status,assigned_to,updated_at')
+            .select('id,client_id,period_start,status,assigned_to,updated_at,financial_reports_required_at_close')
             .eq('period_start',start).order('client_id')),
           pageThrough(()=>supabase.from('tbs_review_queue')
             .select('client_id,priority,status')
@@ -117,7 +117,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       }else if(type==='xlsx'){
         exportReportSheets([
           {name:'Resumen',rows:[['Monthly Close - CFO Overview',report.month],['Desde',report.from],['Hasta',report.to],['Generado',report.generatedLabel],['Filtro',report.filterLabel],['Búsqueda',report.search],['Clientes incluidos',report.displayed],[],['Indicador','Cantidad'],...Object.entries(report.summary)]},
-          {name:'Clientes',rows:[['Cliente','Estado','Progreso %','Completadas','N/A','Pendientes','Críticos','Responsable','Actualizado'],...report.detail.map(r=>[r.client,r.status,r.progress,r.done,r.notApplicable,r.pending,r.critical,r.preparer,r.updatedAt])]}
+          {name:'Clientes',rows:[['Cliente','Reportes financieros','Estado','Progreso %','Tareas aplicables','Completadas','N/A','Pendientes','Críticos','Responsable','Actualizado'],...report.detail.map(r=>[r.client,r.reportRequired?'Sí':'No aplica',r.status,r.progress,r.total,r.done,r.notApplicable,r.pending,r.critical,r.preparer,r.updatedAt])]}
         ],filename,'xlsx','Monthly Close — CFO Overview');
       }else throw Error('Formato no admitido.');
     }catch(e){
@@ -135,7 +135,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
   return <section style={{maxWidth:1250}}>
     <h2 style={{marginTop:0,color:'#17365D'}}>Monthly Close — CFO Overview</h2>
     <p style={{fontSize:13,color:'#64748B',lineHeight:1.5}}>
-      Resumen administrativo de cierres por cliente. Cada mes tiene 10 verificaciones:
+      Resumen administrativo de cierres por cliente. Cada mes tiene 10 verificaciones, o 9 si el cliente no recibe reportes financieros:
       DONE y N/A cuentan como completas. Un asunto HIGH o URGENT pendiente bloquea el envío a revisión.
     </p>
     <div style={{...panel,display:'flex',gap:12,alignItems:'end',justifyContent:'space-between',flexWrap:'wrap',marginBottom:15}}>
@@ -183,11 +183,12 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
         <div className="tbs-table-scroll" tabIndex={0}>
 <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
           <thead><tr style={{background:'#F1F5F9',textAlign:'left'}}>
-            {['Cliente','Estado','Progreso','Hecho / N/A','Pendientes','Críticos','Responsable','Acción'].map(x=>
+            {['Cliente','Reportes financieros','Estado','Progreso','Hecho / N/A','Pendientes','Críticos','Responsable','Acción'].map(x=>
               <th key={x} scope="col" style={{padding:10,whiteSpace:'nowrap'}}>{x}</th>)}
           </tr></thead>
           <tbody>{!loading&&visible.map(row=><tr key={row.clientId} style={{borderBottom:'1px solid #E2E8F0'}}>
             <td style={{padding:10,minWidth:160,fontWeight:600}}>{row.clientName}</td>
+            <td style={{padding:10,whiteSpace:'nowrap'}}>{row.reportRequired?'Sí':'No aplica'}</td>
             <td style={{padding:10}}>
               <span style={{...(styles[row.status]||styles.NOT_STARTED),
                 borderRadius:20,padding:'5px 8px',display:'inline-block',whiteSpace:'nowrap',
@@ -195,7 +196,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
             </td>
             <td style={{padding:10,minWidth:115}}>
               <div style={{display:'flex',justifyContent:'space-between',fontSize:11,marginBottom:4}}>
-                <span>{row.completed}/10</span><span>{row.progress}%</span>
+                <span>{row.completed}/{row.total}</span><span>{row.progress}%</span>
               </div>
               <div style={{background:'#E2E8F0',height:7,borderRadius:6,overflow:'hidden'}}>
                 <div style={{width:`${row.progress}%`,background:row.status==='CLOSED'?'#0F6E56':'#2D6DA4',height:'100%'}}/>
@@ -219,7 +220,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
         {!loading&&!error&&visible.length===0&&<p style={{fontSize:13,color:'#64748B',padding:10}}>No hay clientes que coincidan con los filtros.</p>}
       </div>
       {!loading&&totals.needSubmit>0&&<div style={{marginTop:12,fontSize:12,color:'#805500'}}>
-        {totals.needSubmit} cliente(s) completaron las diez tareas y todavía necesitan marcar Ready for review.
+        {totals.needSubmit} cliente(s) completaron todas las tareas aplicables y todavía necesitan marcar Ready for review.
       </div>}
     </div>
     <p style={{fontSize:12,color:'#64748B'}}>

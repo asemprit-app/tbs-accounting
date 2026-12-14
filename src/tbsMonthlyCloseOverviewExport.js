@@ -57,6 +57,8 @@ export function makeMonthlyCloseOverviewExport({
   client:row.clientName||'Sin nombre',
   status:row.statusLabel||row.status||'No iniciado',
   progress:Number(row.progress)||0,
+  total:Number(row.total)||10,
+  reportRequired:row.reportRequired!==false,
   done:Number(row.done)||0,
   notApplicable:Number(row.notApplicable)||0,
   pending:Number(row.pending)||0,
@@ -192,7 +194,7 @@ export function createMonthlyCloseOverviewPdf(report){
  }
  for(const row of report.detail){
   const cells={
-   ...row,progress:row.progress+'%',doneNA:row.done+' / '+row.notApplicable,
+   ...row,progress:row.progress+'%'+(row.reportRequired?'':' (9 tareas)'),doneNA:row.done+' / '+row.notApplicable,
    pending:String(row.pending),critical:String(row.critical),
   };
   const wraps=columns.map(col=>{

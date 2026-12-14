@@ -1,4 +1,4 @@
-import { REQUIRED_CLOSE_TASK_KEYS,completedCloseTaskCount } from './tbsCloseRules.js';
+import { isCloseReadyForReview } from './tbsCloseRules.js';
 
 export function isCriticalReview(review) {
   return ['HIGH','URGENT'].includes(review?.priority) && !['RESOLVED','APPROVED'].includes(review?.status);
@@ -6,12 +6,12 @@ export function isCriticalReview(review) {
 export function reviewsForMonth(reviews, month) {
   return (reviews||[]).filter(r=>r.period_start===month+'-01');
 }
-export function canRequestCloseReview(tasks, reviews) {
-  return completedCloseTaskCount(tasks) === REQUIRED_CLOSE_TASK_KEYS.length && !reviews.some(isCriticalReview);
+export function canRequestCloseReview(tasks, reviews, reportRequired=true) {
+  return isCloseReadyForReview(tasks,reportRequired) && !reviews.some(isCriticalReview);
 }
-export function canApproveClose(close, tasks, reviews, actorId) {
+export function canApproveClose(close, tasks, reviews, actorId, reportRequired=true) {
   return Boolean(close && close.status==='READY_FOR_REVIEW' && close.assigned_to &&
-    actorId && close.assigned_to!==actorId && canRequestCloseReview(tasks,reviews));
+    actorId && close.assigned_to!==actorId && canRequestCloseReview(tasks,reviews,reportRequired));
 }
 export function reviewCounts(reviews) {
   return {

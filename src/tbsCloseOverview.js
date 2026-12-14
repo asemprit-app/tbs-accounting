@@ -1,4 +1,4 @@
-import {closeTaskCounts,REQUIRED_CLOSE_TASK_KEYS} from './tbsCloseRules.js';
+import {closeTaskCounts,closeReportRequired} from './tbsCloseRules.js';
 import {isCriticalReview} from './tbsCloseReviewWorkflow.js';
 
 export const CLOSE_STATUS_LABELS=Object.freeze({
@@ -20,14 +20,15 @@ export function buildCloseOverviewRows(clients=[],closes=[],tasks=[],reviews=[])
   return clients.map(client=>{
     const close=byClient.get(client.id)||null;
     const status=close?.status||'NOT_STARTED';
-    const counts=closeTaskCounts(close?byClose.get(close.id)||[]:[]);
+    const reportRequired=closeReportRequired(client.financial_reports_required,close);
+    const counts=closeTaskCounts(close?byClose.get(close.id)||[]:[],reportRequired);
     const critical=criticalByClient.get(client.id)||0;
     return {
       clientId:client.id,clientName:client.name,closeId:close?.id||null,
       status,statusLabel:CLOSE_STATUS_LABELS[status]||status,
       done:counts.done,notApplicable:counts.notApplicable,
-      completed:counts.completed,total:REQUIRED_CLOSE_TASK_KEYS.length,
-      pending:counts.pending,progress:Math.round(counts.completed/REQUIRED_CLOSE_TASK_KEYS.length*100),
+      completed:counts.completed,total:counts.total,reportRequired,
+      pending:counts.pending,progress:Math.round(counts.completed/counts.total*100),
       critical,preparerId:close?.assigned_to||null,updatedAt:close?.updated_at||null,
       actionRequired:critical>0||(status==='IN_PROGRESS'&&counts.pending===0),
     };
