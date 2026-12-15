@@ -5,7 +5,7 @@ import {operationalPaymentRows,operationalPaymentWarnings,puertoRicoToday} from 
 const money=x=>Number(x||0).toLocaleString('en-US',{style:'currency',currency:'USD'});
 const field={border:'1px solid #CBD5E1',borderRadius:6,padding:'7px 9px',maxWidth:'100%',width:'100%',boxSizing:'border-box',background:'#fff'};
 const btn={border:'1px solid #CBD5E1',borderRadius:6,padding:'7px 10px',background:'#fff',color:'#17365D',cursor:'pointer'};
-const statusName={REVIEW:'Revisar',PENDING:'Sin confirmar',VERIFIED:'Pagado',UPCOMING:'Programado'};
+const statusName={REVIEW:'Revisar',PENDING:'Sin confirmar',VERIFIED:'Pagado',HISTORICAL_PAID:'Pagado (histórico)',UPCOMING:'Programado'};
 export async function loadOperationalPaymentCertifications(clientId,scope){
  const rows=[];
  const size=500;
@@ -51,7 +51,7 @@ export default function TBSPaymentVerificationPanel({clientId,businessName='',sc
  },[clientId,scope]);
  const due=rows.filter(r=>!r.recordedPaid&&r.sourceDate<=today);
  const paid=rows.filter(r=>r.paid);
- const visible=rows.filter(r=>(status==='ALL'||status==='ACTION'&&(!r.paid&&r.sourceDate<=today||r.state==='REVIEW')||r.state===status)&&
+ const visible=rows.filter(r=>(status==='ALL'||status==='ACTION'&&(!r.paid&&r.sourceDate<=today||r.state==='REVIEW')||status==='VERIFIED'&&r.state==='HISTORICAL_PAID'||r.state===status)&&
   (r.person+' '+r.period+' '+r.invoiceNumber).toLowerCase().includes(query.trim().toLowerCase()));
  const current=rows.find(r=>r.key===activeKey);
  function open(r){
@@ -113,7 +113,7 @@ export default function TBSPaymentVerificationPanel({clientId,businessName='',sc
       <td style={{padding:8}}>{r.person}</td><td style={{padding:8}}>{r.period}{r.invoiceNumber&&<div>Factura {r.invoiceNumber}</div>}</td>
       <td style={{padding:8}}>{r.sourceDate}</td><td style={{padding:8}}>{money(r.amount)}</td>
       <td style={{padding:8}}><strong style={{color:r.paid?'#0F6E56':'#92400E'}}>{statusName[r.state]}</strong>
-       {r.actualDate&&<div>Pagado: {r.actualDate}</div>}{r.reference&&<div>{r.reference}</div>}
+       {r.historical&&<div>Inicialización histórica; sin fecha real confirmada.</div>}{r.actualDate&&<div>Pagado: {r.actualDate}</div>}{r.reference&&<div>{r.reference}</div>}
        {r.operationalAlerts.map((a,i)=><div key={i} style={{color:'#92400E',maxWidth:300}}>{a}</div>)}</td>
       <td style={{padding:8}}><button type="button" style={btn} disabled={busy} onClick={()=>open(r)}>{r.recordedPaid?'Ver pago':'Confirmar pago'}</button></td>
      </tr>)}</tbody></table>
@@ -123,7 +123,7 @@ export default function TBSPaymentVerificationPanel({clientId,businessName='',sc
     {current&&<div style={{marginTop:12,padding:12,border:'1px solid #CBD5E1',borderRadius:6}}>
      <strong>{current.person} · {current.period} · {money(current.amount)}</strong>
      {current.invoiceNumber&&<p>Factura {current.invoiceNumber}</p>}
-     {current.recordedPaid?<p>Pago ya registrado: {current.actualDate} · {current.reference}. No se debe confirmar de nuevo.</p>:<>
+     {current.recordedPaid?<p>{current.historical?'Pagado histórico reconocido por instrucción del usuario. No se registró una fecha real ni comprobante de pago.':('Pago ya registrado: '+current.actualDate+' · '+current.reference+'.')} No se debe confirmar de nuevo.</p>:<>
       <p style={{fontSize:12}}>Confirma únicamente después de realizar el pago. Revisa el período anterior y las alertas.</p>
       <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:8}}>
        <label>Fecha real<input type="date" style={field} max={today} value={form.paidDate} onChange={e=>setForm(f=>({...f,paidDate:e.target.value}))}/></label>

@@ -9,7 +9,7 @@ const isoDate=v=>/^\d{4}-\d{2}-\d{2}$/.test(str(v));
 const periodOf=date=>isoDate(date)?date.slice(0,7):'';
 const money=n=>minor(n)/100;
 export const PAYMENT_AUDIT_TYPES=['PAYROLL','SERVICES','RETENTION'];
-export const PAYMENT_AUDIT_STATUS=['PENDING','VERIFIED','NEEDS_CORRECTION'];
+export const PAYMENT_AUDIT_STATUS=['PENDING','VERIFIED','NEEDS_CORRECTION','HISTORICAL_PAID'];
 const runDate=run=>str(run.payDate||run.pay_date);
 const providerType=s=>s.resourceType||s.resource_type||'service_provider';
 const serviceDate=s=>str(s.date||s.service_date);
@@ -164,11 +164,12 @@ export function operationalPaymentRows({clientId='',payrollRuns=[],payrollLines=
    const personKey=r.type==='PAYROLL'?str(line?.employeeId||line?.employee_id):normalized(r.person);
    const invoiceKey=normalized(r.invoiceNumber);
    const period=r.type==='PAYROLL'?r.coveragePeriod:r.sourceDate;
-   const recordedPaid=r.status==='VERIFIED';
+   const historical=r.status==='HISTORICAL_PAID';
+   const recordedPaid=r.status==='VERIFIED'||historical;
    const changed=recordedPaid&&(money(r.cert?.source_amount)!==money(r.amount)||str(r.cert?.source_date)!==r.sourceDate);
-   const paid=recordedPaid&&!changed&&!!r.actualDate&&r.actualDate<=today;
-   return {...r,personKey,invoiceKey,period,recordedPaid,paid,
-    state:paid?'VERIFIED':changed||r.status==='NEEDS_CORRECTION'||recordedPaid?'REVIEW':r.sourceDate>today?'UPCOMING':'PENDING',
+   const paid=recordedPaid&&!changed&&(historical?r.sourceDate<=today:!!r.actualDate&&r.actualDate<=today);
+   return {...r,personKey,invoiceKey,period,recordedPaid,paid,historical,
+    state:paid?(historical?'HISTORICAL_PAID':'VERIFIED'):changed||r.status==='NEEDS_CORRECTION'||recordedPaid?'REVIEW':r.sourceDate>today?'UPCOMING':'PENDING',
     operationalAlerts:changed?['El importe o fecha cambió después de registrar el pago. No pagar nuevamente sin revisar.']:[]};
   });
  return rows.map(r=>{
@@ -180,7 +181,7 @@ export function operationalPaymentRows({clientId='',payrollRuns=[],payrollLines=
    const duplicatePaid=duplicates.filter(p=>p.recordedPaid);
    const prior=peers.filter(p=>!p.recordedPaid&&!sameObligation(p)&&p.sourceDate<r.sourceDate&&p.sourceDate<=today);
    const alerts=[...r.operationalAlerts];
-   if(duplicatePaid.length)alerts.push('Posible pago duplicado: '+duplicatePaid.map(p=>p.period+' · '+(p.invoiceNumber?'factura '+p.invoiceNumber+' · ':'')+'pagado '+(p.actualDate||'sin fecha')).join('; '));
+   if(duplicatePaid.length)alerts.push('Posible pago duplicado: '+duplicatePaid.map(p=>p.period+' · '+(p.invoiceNumber?'factura '+p.invoiceNumber+' · ':'')+(p.historical?'histórico reconocido como pagado':'pagado '+(p.actualDate||'sin fecha'))).join('; '));
    else if(duplicates.length)alerts.push('Hay otro registro para el mismo período o factura. Verifica antes de pagar.');
    if(!r.recordedPaid&&prior.length)alerts.push('Hay '+prior.length+' registro(s) anterior(es) sin confirmación de pago; el más antiguo es '+prior.map(p=>p.sourceDate).sort()[0]+'.');
    if(r.sourceDate>today&&!r.recordedPaid)alerts.push('Este pago está programado para una fecha posterior a hoy.');
@@ -194,7 +195,7 @@ export function operationalPaymentWarnings(rows,keys,paymentDate,today=puertoRic
   const r=rows.find(x=>x.key===key);
   if(!r){messages.push('Registro no FINAL, sin importe pendiente o no disponible: '+key+'.');continue;}
   const detail=r.person+' · '+r.period+(r.invoiceNumber?' · factura '+r.invoiceNumber:'')+' · $'+r.amount.toFixed(2);
-  messages.push(detail+(r.recordedPaid?' · YA REGISTRADO COMO PAGADO '+(r.actualDate||''):' · sin confirmación de pago'));
+  messages.push(detail+(r.recordedPaid?' · YA REGISTRADO COMO PAGADO '+(r.historical?'(histórico, sin comprobante individual)':r.actualDate||''):' · sin confirmación de pago'));
   messages.push(...r.operationalAlerts);
   if(paymentDate&&paymentDate<r.sourceDate)messages.push('La fecha seleccionada es anterior a la fecha del registro: '+r.sourceDate+'.');
  }
