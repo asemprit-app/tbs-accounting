@@ -19,7 +19,7 @@ import { inferCreditCardSourceSigns } from './tbsCreditCardStatementSigns.js';
 import TBSFinancialReportPrint from './TBSFinancialReportPrint.jsx';
 import { createPortal } from 'react-dom';
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { LayoutDashboard, Receipt, FileText, Users, BarChart3, Plus, Trash2, Check, Printer, X, AlertCircle, BookOpen, ListChecks, Landmark, Wallet, Package, DollarSign } from 'lucide-react';
+import { LayoutDashboard, Receipt, FileText, Users, BarChart3, Plus, Trash2, Check, Printer, X, AlertCircle, BookOpen, ListChecks, Landmark, Wallet, Package, DollarSign, Gift } from 'lucide-react';
 import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from 'recharts';
 import { supabase } from './supabaseClient';
 import TBSControlCenter from './TBSControlCenter';
@@ -30,6 +30,7 @@ import TBSClientRequests from './TBSClientRequests';
 import TBSCheckTemplatesAdmin from './TBSCheckTemplatesAdmin';
 import TBSStaffInvite from './TBSStaffInvite.jsx';
 import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.jsx';
+import TBSLoyalty from './TBSLoyalty.jsx';
 import TBSStaffPasswordSetup from './TBSStaffPasswordSetup.jsx';
 import { isSupervisor } from './tbsStaffPermissions.js';
 import TBSRetentionsView from './TBSRetentionsView.jsx';
@@ -1642,6 +1643,7 @@ async function fetchAllRows(table, clientId, orderCol) {
           }}/>}
         {isSupervisor && tab === 'staff-access' && <TBSStaffInvite />}
         {isStaff && tab === 'operational-kpis' && <TBSOperationalKPIs clientId={selectedClientId} businessName={businessName} onPendingChange={setKpiGuard} />}
+        {isStaff && tab === 'loyalty' && <TBSLoyalty clientId={selectedClientId} businessName={businessName} accounts={accounts} newId={uid} onPostJournalEntry={je => setJournalEntries(prev => [...prev, je])} />}
         {isStaff && tab === 'tbs-review' && <TBSControlCenter clientId={selectedClientId} view="review" />}
         {isStaff && tab === 'check-templates' && <TBSCheckTemplatesAdmin clients={clients} selectedClientId={selectedClientId} onSwitchClient={onSwitchClient} />}
         {!portalLimited && tab === 'dashboard' && <Dashboard summary={summary} transactions={transactions} invoices={invoices} accounts={accounts} journalEntries={journalEntries} invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal} invoiceRevenueSubtotal={invoiceRevenueSubtotal} />}
@@ -1830,6 +1832,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     ...(isStaff ? [{ id: 'operational-kpis', label: 'Operational KPIs', icon: BarChart3 }] : []),
+    ...(isStaff ? [{ id: 'loyalty', label: 'Loyalty (TBLP)', icon: Gift }] : []),
     { id: 'accounts', label: 'Chart of Accounts', icon: BookOpen },
     { id: 'rules', label: 'Rules', icon: ListChecks },
     { id: 'journal', label: 'Journal Entries', icon: FileText },
