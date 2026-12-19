@@ -87,3 +87,14 @@ test('Engine entry point: journal entries go through the app callback, not direc
  const screen=readFileSync(new URL('../src/TBSLoyalty.jsx',import.meta.url),'utf8');
  assert.doesNotMatch(screen,/from\('journal_entries'\)/);assert.match(screen,/onPostJournalEntry\(entry\)/);
 });
+
+test('migration: member edits are limited to the owner account, logged, and not possible by direct table UPDATE',()=>{
+ const edit=readFileSync(new URL('../supabase/migrations/20261219_tblp_member_edit.sql',import.meta.url),'utf8');
+ assert.match(edit,/asemprit@twelvestrategies\.com/);
+ assert.match(edit,/security definer set search_path=public/);
+ assert.match(edit,/revoke update on public\.loyalty_members/);
+ assert.match(edit,/revoke all on function public\.loyalty_staff_update_member\(uuid,text,text\) from public,anon,authenticated/);
+ assert.doesNotMatch(edit,/grant execute on function public\.loyalty_staff_update_member\(uuid,text,text\) to[^;]*anon/);
+ assert.match(edit,/insert into public\.loyalty_member_edits/);
+ assert.equal(loyaltyErrorMessage({message:'TBLP:NOT_ALLOWED'}),'Solo la cuenta autorizada puede editar miembros.');
+});

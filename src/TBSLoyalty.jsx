@@ -12,6 +12,7 @@ import {
 const panel={background:'#fff',border:'1px solid #DDE5EC',borderRadius:9,padding:20,marginBottom:16};
 const input={padding:'9px 10px',border:'1px solid #CED6E0',borderRadius:6,boxSizing:'border-box',width:'100%',fontSize:13};
 const btn={padding:'10px 15px',background:'#17365D',border:'none',borderRadius:6,color:'white',cursor:'pointer'};
+const MEMBER_EDITOR_EMAIL='asemprit@twelvestrategies.com';
 const btn2={...btn,background:'#fff',color:'#17365D',border:'1px solid #17365D'};
 const grid={display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(190px,1fr))',gap:12};
 const lbl={fontSize:12,color:'#5B6B7A',display:'block',marginBottom:4};
@@ -29,6 +30,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
  const [members,setMembers]=useState([]),[loading,setLoading]=useState(true),[msg,setMsg]=useState(null);
  const [reward,setReward]=useState({name:'',points_cost:'',cash_cost:''}),[deviceLabel,setDeviceLabel]=useState('Caja principal'),[deviceLink,setDeviceLink]=useState('');
  const [period,setPeriod]=useState(previousMonth()),[totalSales,setTotalSales]=useState(''),[summary,setSummary]=useState(null);
+ const [editing,setEditing]=useState(null),[ownerEmail,setOwnerEmail]=useState('');
  const [closeRow,setCloseRow]=useState(null),[lastPosted,setLastPosted]=useState(0),[busy,setBusy]=useState(false);
  const periodDate=period+'-01';
  const origin=typeof location!=='undefined'?location.origin:'';
@@ -80,6 +82,13 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
   const {error}=await supabase.from('loyalty_rewards').insert({client_id:clientId,program_id:program.id,name:reward.name,points_cost:Number(reward.points_cost),cash_cost:Number(reward.cash_cost||0)});
   if(error)return say(error.message);
   setReward({name:'',points_cost:'',cash_cost:''});load();
+ }
+ useEffect(()=>{supabase.auth.getUser().then(({data})=>setOwnerEmail(String(data?.user?.email||'').toLowerCase()));},[]);
+ const canEditMembers=ownerEmail===MEMBER_EDITOR_EMAIL;
+ async function saveMember(){
+  const {error}=await supabase.rpc('loyalty_staff_update_member',{p_member:editing.member_id,p_name:editing.name,p_phone:editing.phone});
+  if(error)return say(error.message?.startsWith('TBLP')?loyaltyErrorMessage(error):error.message);
+  setEditing(null);say('Miembro actualizado.');load();
  }
  async function toggleReward(r){await supabase.from('loyalty_rewards').update({active:!r.active}).eq('id',r.id);load();}
  async function createDevice(){
@@ -162,8 +171,10 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
 
   <div style={panel}><h3 style={{marginTop:0}}>4. Miembros ({members.length}{members.length===200?'+':''})</h3>
    <div className="tbs-table-scroll" tabIndex={0}>
-   <table style={{width:'100%',fontSize:13,borderCollapse:'collapse'}}><thead><tr><th align="left">Nombre</th><th align="left">Teléfono</th><th align="right">Saldo</th><th align="right">Acumulado</th></tr></thead><tbody>
-    {members.map(m=><tr key={m.member_id}><td>{m.name}</td><td>{maskPhone(m.phone)}</td><td align="right">{m.balance}</td><td align="right">{m.lifetime}</td></tr>)}
+   <table style={{width:'100%',fontSize:13,borderCollapse:'collapse'}}><thead><tr><th align="left">Nombre</th><th align="left">Teléfono</th><th align="right">Saldo</th><th align="right">Acumulado</th>{canEditMembers&&<th></th>}</tr></thead><tbody>
+    {members.map(m=>editing?.member_id===m.member_id
+     ?<tr key={m.member_id}><td><input style={input} aria-label="Nombre" value={editing.name} onChange={e=>setEditing({...editing,name:e.target.value})}/></td><td><input style={input} aria-label="Teléfono" inputMode="numeric" value={editing.phone} onChange={e=>setEditing({...editing,phone:e.target.value})}/></td><td align="right">{m.balance}</td><td align="right">{m.lifetime}</td><td align="right"><button style={btn} onClick={saveMember}>Guardar</button> <button style={btn2} onClick={()=>setEditing(null)}>Cancelar</button></td></tr>
+     :<tr key={m.member_id}><td>{m.name}</td><td>{maskPhone(m.phone)}</td><td align="right">{m.balance}</td><td align="right">{m.lifetime}</td>{canEditMembers&&<td align="right"><button style={btn2} onClick={()=>setEditing({member_id:m.member_id,name:m.name,phone:m.phone})}>Editar</button></td>}</tr>)}
    </tbody></table></div></div>
 
   <div style={panel}><h3 style={{marginTop:0}}>5. Cierre mensual</h3>

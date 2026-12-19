@@ -94,6 +94,8 @@ const ERRORS={
  CONSENT_REQUIRED:'Debes aceptar los términos para unirte al programa.',
  NAME_INVALID:'Escribe tu nombre (entre 2 y 80 letras).',
  PHONE_INVALID:'Escribe un teléfono válido, solo números.',
+ NOT_ALLOWED:'Solo la cuenta autorizada puede editar miembros.',
+ MEMBER_INVALID:'No se encontró ese miembro.',
  AMOUNT_INVALID:'Escribe un monto mayor que cero.',
  REWARD_INVALID:'Ese premio no está disponible.',
  INSUFFICIENT_POINTS:'No hay puntos suficientes para este premio.',
