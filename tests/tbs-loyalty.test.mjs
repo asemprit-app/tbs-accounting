@@ -98,3 +98,11 @@ test('migration: member edits are limited to the owner account, logged, and not 
  assert.match(edit,/insert into public\.loyalty_member_edits/);
  assert.equal(loyaltyErrorMessage({message:'TBLP:NOT_ALLOWED'}),'Solo la cuenta autorizada puede editar miembros.');
 });
+
+test('customer display migration: device-scoped, anon executable, 10 minute window', () => {
+  const sql = readFileSync(new URL('../supabase/migrations/20261220_tblp_customer_display.sql', import.meta.url), 'utf8');
+  assert.match(sql, /tbs_loyalty_device\(p_device_key\)/);
+  assert.match(sql, /device_id=d\.id/);
+  assert.match(sql, /interval '10 minutes'/);
+  assert.match(sql, /grant execute on function public\.loyalty_cashier_latest_ticket\(text\) to anon,authenticated/);
+});

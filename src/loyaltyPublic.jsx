@@ -30,6 +30,10 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 .pill{font-size:12px;border-radius:99px;padding:2px 9px;background:#E8EEF3;color:${NAVY}}
 .big{text-align:center}.big .qr{width:220px;height:220px;margin:8px auto;border:1px solid ${LINE}}
 .check{display:flex;gap:10px;align-items:flex-start;margin:6px 0 12px}.check input{width:22px;height:22px;margin:2px 0}
+#receipt{display:none}
+.disp{min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;background:${NAVY};color:#fff}
+.disp .qr{width:min(70vw,60vh);height:min(70vw,60vh);padding:14px;border-radius:18px}.disp h1{color:#fff;font-size:34px;margin:0 0 8px}.disp .pts{font:700 64px Georgia,serif;color:${GOLD};margin:10px 0}.disp p{font-size:22px;margin:6px 0}
+@media print{body *{visibility:hidden}#receipt,#receipt *{visibility:visible}#receipt{display:block;position:absolute;left:0;top:0;width:72mm;padding:4mm;text-align:center;color:#000;font:14px/1.35 system-ui,sans-serif}#receipt .qr{width:52mm;height:52mm;margin:3mm auto;padding:0;border:0}@page{size:80mm auto;margin:0}}
 @media (prefers-reduced-motion:no-preference){button{transition:opacity .15s}}
 `;
 
@@ -174,11 +178,15 @@ function Cashier({deviceKey}){
  }
  return <div className="page"><h1>Caja</h1><p className="mut">Dos pasos: imprime o muestra el QR del recibo, y escanea la tarjeta para canjear.</p>
   <h2>1. Registrar venta</h2>
+  <p className="mut"><a href="?c=1&v=1" target="_blank" rel="noopener">Abrir pantalla para el cliente</a> (segunda pantalla o tablet)</p>
   <form className="box" onSubmit={createTicket}><label htmlFor="am">Monto de la venta (en $)</label>
    <input id="am" inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="Opcional en gimnasios y clínicas"/>
    <button className="alt">Generar QR del recibo</button></form>
   {ticket&&<div className="box big"><b>{money(ticket.amount)} · {ticket.points} puntos</b>
-   <Qr text={ticketUrl(location.origin,ticket.code)} className="qr"/><div className="mut">Código {ticket.code}</div></div>}
+   <Qr text={ticketUrl(location.origin,ticket.code)} className="qr"/><div className="mut">Código {ticket.code}</div>
+   <button className="ghost" onClick={()=>window.print()}>Imprimir QR</button></div>}
+  {ticket&&<div id="receipt"><b>{ticket.program}</b><div>{money(ticket.amount)} · {ticket.points} puntos</div>
+   <Qr text={ticketUrl(location.origin,ticket.code)} className="qr"/><div>Escanea y suma tus puntos</div><div style={{fontSize:11}}>Código {ticket.code}</div></div>}
   <h2>2. Canjear premio</h2>
   <div className="box">
    {scanner.supported&&!scanner.active&&<button onClick={scanner.start}>Escanear tarjeta del cliente</button>}
@@ -194,15 +202,31 @@ function Cashier({deviceKey}){
  </div>;
 }
 
+function Display({deviceKey}){
+ const [st,setSt]=useState(null),[err,setErr]=useState(null);
+ useEffect(()=>{
+  let live=true;
+  const poll=async()=>{const {data,error}=await supabase.rpc('loyalty_cashier_latest_ticket',{p_device_key:deviceKey});
+   if(!live)return;if(error)setErr(loyaltyErrorMessage(error));else{setErr(null);setSt(data);}};
+  poll();const id=setInterval(poll,2000);return()=>{live=false;clearInterval(id)};
+ },[deviceKey]);
+ const t=st&&st.ticket;
+ if(err)return <div className="disp"><p>{err}</p></div>;
+ if(!t)return <div className="disp"><h1>{st?st.program:'Programa de lealtad'}</h1><p>Pregunta por tu QR y suma puntos en cada compra</p></div>;
+ if(t.claimed)return <div className="disp"><h1>¡Listo!</h1><div className="pts">+{t.points} puntos</div><p>Ya están en tu tarjeta</p></div>;
+ return <div className="disp"><h1>Escanea y suma tus puntos</h1><div className="pts">+{t.points}</div>
+  <Qr text={ticketUrl(location.origin,t.code)} className="qr"/><p>{money(t.amount)}</p></div>;
+}
+
 function App(){
  const [token,setToken]=useState(store.get('tblp_token'));
- const m=params.get('m'),d=params.get('d'),p=params.get('p'),t=params.get('t');
+ const m=params.get('m'),d=params.get('d'),p=params.get('p'),t=params.get('t'),v=params.get('v');
  useEffect(()=>{
   if(m){store.set('tblp_token',m);history.replaceState(null,'',location.pathname);setToken(m);}
-  if(d){store.set('tblp_device',d);history.replaceState(null,'',location.pathname+'?c=1');}
- },[m,d]);
+  if(d){store.set('tblp_device',d);history.replaceState(null,'',location.pathname+'?c=1'+(v?'&v=1':''));}
+ },[m,d,v]);
  const deviceKey=d||store.get('tblp_device');
- if(d||params.get('c'))return deviceKey?<Cashier deviceKey={deviceKey}/>:<div className="page"><Msg m={{text:'Esta caja aún no está configurada. Pide el enlace de caja a TBS.'}}/></div>;
+ if(d||params.get('c'))return deviceKey?(v?<Display deviceKey={deviceKey}/>:<Cashier deviceKey={deviceKey}/>):<div className="page"><Msg m={{text:'Esta caja aún no está configurada. Pide el enlace de caja a TBS.'}}/></div>;
  if(t&&!p)return <Ticket code={t}/>;
  if(p&&!token)return <Register slug={p} pendingCode={t} onDone={tk=>{setToken(tk);}}/>;
  if(token)return <CardView token={token} pendingCode={t} onForget={()=>{store.del('tblp_token');location.search='';}}/>;
