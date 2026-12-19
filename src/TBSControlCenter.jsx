@@ -1,5 +1,6 @@
-import React, {useEffect,useMemo,useState} from 'react';
+import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {supabase} from './supabaseClient';
+import TBSReviewTracking from './TBSReviewTracking.jsx';
 import {CLOSE_TASKS,closeTaskCounts,closeReportRequired} from './tbsCloseRules.js';
 import {resolveCloseTaskAssignees,defaultCloseTaskAssigneeId,DEFAULT_MONTHLY_CLOSE_RESPONSIBLE,DEFAULT_REPORT_DELIVERY_RESPONSIBLE} from './tbsMonthlyCloseAssignees.js';
 import {canRequestCloseReview,canApproveClose,reviewsForMonth,reviewCounts} from './tbsCloseReviewWorkflow.js';
@@ -29,13 +30,11 @@ export default function TBSControlCenter({clientId,view='close',financialReports
  });
  const [close,setClose]=useState(null),[tasks,setTasks]=useState([]),[reviews,setReviews]=useState([]);
  const [people,setPeople]=useState([]),[actorId,setActorId]=useState(null);
- const [title,setTitle]=useState(''),[description,setDescription]=useState(''),[priority,setPriority]=useState('NORMAL');
- const [assignedTo,setAssignedTo]=useState(''),[dueDate,setDueDate]=useState('');
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
- const [historyFor,setHistoryFor]=useState(null),[history,setHistory]=useState([]);
- const [reviewNote,setReviewNote]=useState({});
+ const [loadedScope,setLoadedScope]=useState(''),[legacyCount,setLegacyCount]=useState(0),[loading,setLoading]=useState(true);
+ const scope=clientId+'|'+month,loadSequence=useRef(0);
  const start=month+'-01',end=endOfMonth(month);
- const periodReviews=useMemo(()=>reviewsForMonth(reviews,month),[reviews,month]);
+ const periodReviews=useMemo(()=>reviewsForMonth(reviews.filter(r=>r.client_id===clientId),month),[reviews,month,clientId]);
  const counts=reviewCounts(periodReviews);
  const reportRequired=closeReportRequired(financialReportsRequired,close);
  const taskSummary=closeTaskCounts(tasks,reportRequired);
@@ -43,35 +42,36 @@ export default function TBSControlCenter({clientId,view='close',financialReports
 
  async function load({scan=true}={}){
    if(!clientId)return;
-   setError('');
+   const seq=++loadSequence.current;
+   setLoading(true);setError('');
    try{
      const {data:{user}}=await supabase.auth.getUser();
-     setActorId(user?.id||null);
      const [c,peopleResult]=await Promise.all([
        supabase.from('tbs_monthly_closes').select('*').eq('client_id',clientId).eq('period_start',start).maybeSingle(),
        supabase.rpc('tbs_staff_directory'),
      ]);
-     const found=get(c);setClose(found);
-     if(peopleResult.error)throw peopleResult.error;
-     setPeople(peopleResult.data||[]);
-     // The SQL scan is idempotent, staff-only, and never changes accounting entries.
-     if(scan && found?.status!=='CLOSED') {
-       const result=await supabase.rpc('tbs_scan_close_exceptions',{p_client:clientId,p_period:start});
-       if(result.error)throw result.error;
+     let found=get(c);const directory=get(peopleResult)||[];
+     if(seq!==loadSequence.current)return;
+     // Keep the existing automatic, idempotent exception detection.
+     if(scan && found?.status!=='CLOSED'){
+       get(await supabase.rpc('tbs_scan_close_exceptions',{p_client:clientId,p_period:start}));
      }
-     const [r,t]=await Promise.all([
-       supabase.from('tbs_review_queue').select('*').eq('client_id',clientId).order('created_at',{ascending:false}).limit(500),
+     const allReviews=[];
+     for(let page=0;;page++){
+       const batch=get(await supabase.from('tbs_review_queue').select('*').eq('client_id',clientId).eq('period_start',start).order('created_at',{ascending:false}).order('id').range(page*1000,page*1000+999))||[];
+       allReviews.push(...batch);if(batch.length<1000)break;
+     }
+     const [t,legacy]=await Promise.all([
        found?supabase.from('tbs_close_tasks').select('*').eq('close_id',found.id).order('created_at'):Promise.resolve({data:[],error:null}),
+       supabase.from('tbs_review_queue').select('id',{count:'exact',head:true}).eq('client_id',clientId).is('period_start',null),
      ]);
-     setReviews(get(r)||[]);setTasks(get(t)||[]);
-     // The scan can demote READY_FOR_REVIEW; refresh the close state after it.
-     if(found?.status==='READY_FOR_REVIEW' && scan){
-       const refreshed=get(await supabase.from('tbs_monthly_closes').select('*').eq('id',found.id).single());
-       setClose(refreshed);
-     }
-   }catch(e){setError(e.message||String(e));}
+     if(found?.status==='READY_FOR_REVIEW'&&scan)found=get(await supabase.from('tbs_monthly_closes').select('*').eq('id',found.id).single());
+     if(seq!==loadSequence.current)return;
+     setActorId(user?.id||null);setPeople(directory);setClose(found);setReviews(allReviews);setTasks(get(t)||[]);get(legacy);setLegacyCount(legacy.count||0);setLoadedScope(scope);
+   }catch(e){if(seq===loadSequence.current){setError(e.message||String(e));setLoadedScope('');}}
+   finally{if(seq===loadSequence.current)setLoading(false);}
  }
- useEffect(()=>{setHistoryFor(null);setHistory([]);load();},[clientId,month]);
+ useEffect(()=>{setNotice('');load();return()=>{loadSequence.current++;};},[clientId,month]);
 
  async function perform(action,success='Saved successfully.'){
    if(busy)return;
@@ -126,51 +126,19 @@ export default function TBSControlCenter({clientId,view='close',financialReports
    if(!window.confirm('Approve the monthly close? The checklist will be locked and this action is audited. Accounting transactions are NOT locked.'))return;
    await updateClose({status:'CLOSED'});
  }
- async function addReview(){
-   if(!title.trim())return;
-   await perform(async()=>{
-     get(await supabase.from('tbs_review_queue').insert({
-       client_id:clientId,period_start:start,title:title.trim(),description:description.trim()||null,
-       due_date:dateOnly(dueDate),assigned_to:assignedTo||null,priority,source_type:'MANUAL',
-       status:'OPEN',created_by:actorId,
-     }));
-     setTitle('');setDescription('');setDueDate('');setAssignedTo('');
-   },'Review issue recorded.');
- }
- async function updateReview(r,patch){
-   await perform(async()=>{
-     const next={...patch};
-     if(Object.hasOwn(next,'status')){
-       next.reviewed_by=next.status==='RESOLVED'?actorId:null;
-       next.reviewed_at=next.status==='RESOLVED'?new Date().toISOString():null;
-       if(next.status==='RESOLVED'){
-         const explanation=(reviewNote[r.id]||r.resolution_note||'').trim();
-         if(!explanation)throw new Error('Add a resolution note before resolving this issue.');
-         next.resolution_note=explanation;
-       }else next.resolution_note=null;
-     }
-     get(await supabase.from('tbs_review_queue').update(next).eq('id',r.id).eq('client_id',clientId));
-   });
- }
- async function loadHistory(r){
-   try{
-     const events=get(await supabase.from('tbs_review_events').select('*').eq('review_id',r.id).eq('client_id',clientId).order('created_at',{ascending:false}).limit(100));
-     setHistory(events||[]);setHistoryFor(r.id);
-   }catch(e){setError(e.message||String(e));}
- }
  const getPerson=id=>people.find(p=>p.id===id)?.email||'—';
  if(!clientId)return <div style={panel}>Select a client first.</div>;
  return <section style={{maxWidth:1120}}>
   <h2>{view==='close'?'Monthly Close':'TBS Review Queue'}</h2>
   <div style={{...panel,display:'flex',alignItems:'center',gap:16,flexWrap:'wrap'}}>
-    <label style={{fontSize:13}}>Accounting period <input type="month" style={field} value={month} onChange={e=>setMonth(e.target.value)}/></label>
+    <label style={{fontSize:13}}>Accounting period <input type="month" style={field} value={month} onChange={e=>e.target.value&&setMonth(e.target.value)}/></label>
     <span style={{fontSize:13}}>Status: <strong>{close?.status||'NOT STARTED'}</strong></span>
     <span style={{fontSize:13}}>Pending issues: <strong>{counts.open}</strong> | Critical: <strong style={{color:counts.critical?'#B91C1C':'#166534'}}>{counts.critical}</strong> | Overdue: <strong>{counts.overdue}</strong></span>
-    <button style={{...btn,marginLeft:'auto',background:'#64748b'}} disabled={busy} onClick={()=>load()}>Refresh and scan</button>
+    <button style={{...btn,marginLeft:'auto',background:'#64748b'}} disabled={busy||loading} onClick={()=>load()}>Refresh and scan</button>
   </div>
   {error&&<div role="alert" style={{...panel,color:'#B91C1C'}}>{error}</div>}
   {notice&&<p style={{color:'#166534'}}>{notice}</p>}
-  {view==='close'?<>
+  {(loading||loadedScope!==scope)?<p style={{fontSize:13,color:'#64748B'}}>{loading?'Cargando información del período…':'No se pudo cargar el período. Actualiza para continuar.'}</p>:view==='close'?<>
     <p style={{fontSize:13,color:'#475569'}}>Checklist of activities in the same order for every client. Report delivery is excluded from progress when financial reports are not required. Mark DONE when verified or N/A when not applicable. Completing a task is a manual attestation, not an automatic balance validation.</p>
     <p style={{fontSize:12,color:'#475569'}}>Responsable predeterminado de las tareas: <strong>{DEFAULT_MONTHLY_CLOSE_RESPONSIBLE}</strong>. Excepción: <strong>Client report delivered</strong> — <strong>{DEFAULT_REPORT_DELIVERY_RESPONSIBLE}</strong>. Las asignaciones se pueden cambiar individualmente.</p>
     {!close&&<button style={btn} disabled={busy} onClick={initialize}>Create monthly close</button>}
@@ -248,45 +216,9 @@ export default function TBSControlCenter({clientId,view='close',financialReports
        :<p style={{color:'#64748b',fontSize:12}}>The supervisor must be a different staff member from the assigned preparer. Closing this checklist does not lock transactions or certify audited financial statements.</p>}
     </div>}
   </>:<>
-    <div style={panel}>
-      <h3 style={{marginTop:0}}>New review issue — {month}</h3>
-      <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(180px,1fr))',gap:10}}>
-        <label style={{gridColumn:'1 / -1'}}>Issue title<input style={{...field,display:'block',width:'100%'}} value={title} onChange={e=>setTitle(e.target.value)} placeholder="What needs review?"/></label>
-        <label style={{gridColumn:'1 / -1'}}>Context / required action<textarea style={{...field,display:'block',width:'100%',minHeight:60}} value={description} onChange={e=>setDescription(e.target.value)}/></label>
-        <label>Priority<select style={{...field,width:'100%'}} value={priority} onChange={e=>setPriority(e.target.value)}>{['LOW','NORMAL','HIGH','URGENT'].map(p=><option key={p}>{p}</option>)}</select></label>
-        <label>Responsible<People people={people} value={assignedTo} onChange={setAssignedTo}/></label>
-        <label>Due date<input type="date" style={{...field,width:'100%'}} value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
-      </div>
-      <button style={{...btn,marginTop:13}} disabled={busy||!title.trim()} onClick={addReview}>Add review item</button>
-    </div>
-    <div style={panel}>
-      <h3>Issues for {month} ({periodReviews.length})</h3>
-      {!periodReviews.length&&<p>No review issues for this period.</p>}
-      {periodReviews.map(r=><div key={r.id} style={{borderTop:'1px solid #E2E8F0',padding:'14px 0'}}>
-        <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap'}}>
-          <div style={{flex:1,minWidth:220}}><strong>{r.title}</strong><div style={{fontSize:11,color:'#64748b',marginTop:4}}>{r.source_type} · <Status value={r.status}/> · {r.created_at?new Date(r.created_at).toLocaleDateString():''}</div>{r.description&&<p style={{fontSize:12,marginBottom:4}}>{r.description}</p>}</div>
-          <div style={{fontSize:12,color:'#475569'}}>{r.reviewed_at?'Resolved '+new Date(r.reviewed_at).toLocaleDateString():''}</div>
-        </div>
-        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:9,marginTop:9}}>
-          <label style={{fontSize:12}}>Priority<select style={{...field,width:'100%'}} value={r.priority} disabled={busy||locked} onChange={e=>updateReview(r,{priority:e.target.value})}>{['LOW','NORMAL','HIGH','URGENT'].map(p=><option key={p}>{p}</option>)}</select></label>
-          <label style={{fontSize:12}}>Responsible<People people={people} value={r.assigned_to} disabled={busy||locked} onChange={id=>updateReview(r,{assigned_to:id})}/></label>
-          <label style={{fontSize:12}}>Due date<input type="date" key={r.id+'due'+(r.due_date||'')} defaultValue={r.due_date||''} style={{...field,width:'100%'}} disabled={busy||locked} onBlur={e=>{if((r.due_date||'')!==e.target.value)updateReview(r,{due_date:dateOnly(e.target.value)})}}/></label>
-        </div>
-        <label style={{display:'block',fontSize:12,marginTop:8}}>Resolution / follow-up note<input style={{...field,width:'100%',display:'block'}} disabled={busy||locked} placeholder="Describe the correction before Resolve" value={reviewNote[r.id]===undefined?(r.resolution_note||''):reviewNote[r.id]} onChange={e=>setReviewNote(prev=>({...prev,[r.id]:e.target.value}))}/></label>
-        <div style={{display:'flex',alignItems:'center',gap:8,marginTop:9,flexWrap:'wrap'}}>
-          <button style={btn} disabled={busy||locked} onClick={()=>updateReview(r,{status:r.status==='RESOLVED'?'OPEN':'RESOLVED'})}>{r.status==='RESOLVED'?'Reopen':'Resolve'}</button>
-          <button style={{...btn,background:'#64748b'}} disabled={busy||locked} onClick={()=>updateReview(r,{resolution_note:(reviewNote[r.id]===undefined?r.resolution_note||'':reviewNote[r.id]).trim()})}>Save note</button>
-          <button style={{...btn,background:'#64748b'}} disabled={busy} onClick={()=>loadHistory(r)}>History</button>
-          {r.due_date&&<span style={{fontSize:11,color:r.due_date<new Date().toISOString().slice(0,10)&&r.status!=='RESOLVED'?'#B91C1C':'#64748b'}}>Due: {r.due_date}</span>}
-        </div>
-        {historyFor===r.id&&<div style={{background:'#F8FAFC',padding:12,marginTop:10,fontSize:12,borderRadius:6}}>
-          <strong>Change history</strong>
-          {!history.length&&<p>No history yet.</p>}
-          {history.map(ev=><div key={ev.id} style={{borderBottom:'1px solid #E2E8F0',padding:'5px 0'}}>{new Date(ev.created_at).toLocaleString()} · {ev.event_type} · {getPerson(ev.actor_id)} {ev.detail?'— '+ev.detail:''}</div>)}
-        </div>}
-      </div>)}
-    </div>
-    {reviews.some(r=>!r.period_start)&&<p style={{fontSize:12,color:'#64748b'}}>Legacy review issues without an accounting month: {reviews.filter(r=>!r.period_start).length}. These remain in the database and require period assignment before they can affect a monthly close.</p>}
+    <TBSReviewTracking key={scope} month={month} rows={periodReviews} people={people} actorId={actorId} clientId={clientId}
+      closedClientIds={locked?[clientId]:[]} loading={loading||busy} onRefresh={()=>load({scan:false})}/>
+    {legacyCount>0&&<p style={{fontSize:12,color:'#64748b'}}>Asuntos históricos sin mes contable: {legacyCount}. Permanecen registrados; no se incluyen automáticamente en ningún cierre.</p>}
   </>}
  </section>;
 }

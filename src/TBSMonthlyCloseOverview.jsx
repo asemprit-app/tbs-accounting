@@ -1,3 +1,4 @@
+import TBSReviewTracking from './TBSReviewTracking.jsx';
 import {exportReportSheets} from './tbsReportExport.js';
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
@@ -39,12 +40,14 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
   const [month,setMonth]=useState(previousMonth);
   const [data,setData]=useState({closes:[],tasks:[],reviews:[],staff:[]});
   const [loading,setLoading]=useState(true);
+  const [actorId,setActorId]=useState(null);
   const [error,setError]=useState('');
   const [exportError,setExportError]=useState('');
   const [loadedMonth,setLoadedMonth]=useState('');
   const [reload,setReload]=useState(0);
   const [search,setSearch]=useState('');
   const [filter,setFilter]=useState('ALL');
+  const [view,setView]=useState('summary');
   const clientKey=clients.map(c=>c.id).join(',');
 
   useEffect(()=>{
@@ -54,15 +57,15 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       try{
         // RLS permits only authorized TBS staff to read cross-client closes.
         const start=month+'-01';
-        const [closes,reviews,staffResponse]=await Promise.all([
+        const [closes,reviews,staffResponse,authResponse]=await Promise.all([
           pageThrough(()=>supabase.from('tbs_monthly_closes')
             .select('id,client_id,period_start,status,assigned_to,updated_at,financial_reports_required_at_close')
             .eq('period_start',start).order('client_id')),
           pageThrough(()=>supabase.from('tbs_review_queue')
-            .select('client_id,priority,status')
-            .eq('period_start',start)
-            .in('priority',['HIGH','URGENT'])),
+            .select('*')
+            .eq('period_start',start).order('id')),
           supabase.rpc('tbs_staff_directory'),
+          supabase.auth.getUser(),
         ]);
         if(staffResponse.error)throw staffResponse.error;
         const tasks=[];
@@ -73,6 +76,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
             .select('close_id,task_key,status').in('close_id',ids).order('close_id')));
         }
         if(active){
+          setActorId(authResponse.data?.user?.id||null);
           setData({closes,tasks,reviews,staff:staffResponse.data||[]});
           setLoadedMonth(month);
         }
@@ -91,6 +95,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
 
   const rows=useMemo(()=>buildCloseOverviewRows(clients,data.closes,data.tasks,data.reviews),[clients,data]);
   const totals=closeOverviewTotals(rows);
+  const allowedReviews=useMemo(()=>{const ids=new Set(clients.map(c=>c.id));return data.reviews.filter(r=>ids.has(r.client_id));},[clients,data.reviews]);
   const staff=new Map(data.staff.map(p=>[p.id,p.email]));
   const visible=rows.filter(r=>{
     const matches=(r.clientName||'').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
@@ -155,6 +160,10 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     </p>
     {error&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>No se pudo cargar el resumen: {error}</div>}
     {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>}
+    <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}} aria-label="Vista CFO">
+      {[["summary","Resumen de cierres"],["reviews","Asuntos y seguimiento ("+allowedReviews.filter(r=>!['RESOLVED','APPROVED'].includes(r.status)).length+")"]].map(([id,label])=><button key={id} type="button" aria-pressed={view===id} onClick={()=>setView(id)} style={{...input,background:view===id?'#17365D':'#fff',color:view===id?'#fff':'#17365D',fontWeight:650,cursor:'pointer'}}>{label}</button>)}
+    </div>
+    {view==='summary'&&<>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10,marginBottom:15}}>
       {cards.map(card=><button type="button" key={card.key} onClick={()=>setFilter(card.key)}
         style={{...panel,display:'flex',flexDirection:'column',gap:5,textAlign:'left',cursor:'pointer',
@@ -223,6 +232,10 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
         {totals.needSubmit} cliente(s) completaron todas las tareas aplicables y todavía necesitan marcar Ready for review.
       </div>}
     </div>
+    </>}
+    {view==='reviews'&&!error&&loadedMonth===month&&<TBSReviewTracking key={month} month={month} rows={allowedReviews} clients={clients} people={data.staff} actorId={actorId}
+      closedClientIds={data.closes.filter(c=>c.status==='CLOSED').map(c=>c.client_id)} loading={loading} onRefresh={()=>setReload(v=>v+1)}/>}
+    {view==='reviews'&&loading&&loadedMonth!==month&&<p style={{fontSize:13,color:'#64748B'}}>Cargando asuntos del período…</p>}
     <p style={{fontSize:12,color:'#64748B'}}>
       Este panel refleja registros de Monthly Close y Review Queue; no certifica automáticamente
       las conciliaciones ni los estados financieros. Solo puede ser consultado por personal autorizado de TBS.
