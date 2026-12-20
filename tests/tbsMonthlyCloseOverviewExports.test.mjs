@@ -106,3 +106,16 @@ test('CFO Overview screen disables stale-month exports, honors current filters, 
  assert.match(source,/exportReportSheets/);
  assert.equal(monthlyCloseOverviewFilename('2026-11','xlsx'),'Monthly_Close_CFO_Overview_2026-11.xlsx');
 });
+
+test('PDF and CSV include the applied header filter context and filtered detail only',()=>{
+ const payload=report({visibleRows:[clients[1]],columnFilterLabel:'Pendientes: Con pendientes | Responsable: Sin asignar'});
+ assert.equal(payload.displayed,1);
+ assert.equal(payload.summary.clients,3);
+ assert.match(monthlyCloseOverviewCsv(payload),/Filtros de encabezados/);
+ assert.match(monthlyCloseOverviewCsv(payload),/Pendientes: Con pendientes/);
+ const doc=createMonthlyCloseOverviewPdf(payload);
+ const contents=doc.internal.pages.slice(1).map(page=>page.join('\n')).join('\n');
+ assert.match(contents,/Pendientes: Con pendientes/);
+ assert.match(contents,/Pan Mi Sol/);
+ assert.doesNotMatch(contents,/Farmacia Del Pozo/);
+});

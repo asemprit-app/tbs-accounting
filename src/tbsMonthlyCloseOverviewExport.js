@@ -1,6 +1,6 @@
 import {jsPDF} from 'jspdf';
 import {assertNonblankPdfPages} from './tbsRegisterPdf.js';
-import {closeOverviewTotals} from './tbsCloseOverview.js';
+import {closeOverviewTotals,closePreparerLabel} from './tbsCloseOverview.js';
 
 const STATUS_FILTER_LABELS={
  ALL:'Todos',NOT_STARTED:'No iniciados',IN_PROGRESS:'En proceso',
@@ -40,13 +40,9 @@ export function monthlyCloseOverviewFilename(month,extension='pdf'){
  if(!['pdf','csv','xlsx'].includes(extension))throw new Error('Formato no admitido.');
  return 'Monthly_Close_CFO_Overview_'+month+'.'+extension;
 }
-function staffEmail(staff,id){
- if(!id)return 'Sin asignar';
- return staff.get(id)||'Sin asignar';
-}
 export function makeMonthlyCloseOverviewExport({
  month,allRows=[],visibleRows=allRows,staff=new Map(),
- search='',filter='ALL',generatedAt=new Date(),
+ search='',filter='ALL',columnFilterLabel='',generatedAt=new Date(),
 }={}){
  const {from,to}=closeExportMonthDates(month);
  const people=staff instanceof Map?staff:new Map((staff||[]).map(p=>[p.id,p.email]));
@@ -63,7 +59,7 @@ export function makeMonthlyCloseOverviewExport({
   notApplicable:Number(row.notApplicable)||0,
   pending:Number(row.pending)||0,
   critical:Number(row.critical)||0,
-  preparer:staffEmail(people,row.preparerId),
+  preparer:closePreparerLabel(people,row.preparerId),
   updatedAt:labelDate(row.updatedAt),
  }));
  return {
@@ -72,6 +68,7 @@ export function makeMonthlyCloseOverviewExport({
   search:String(search||'').trim(),
   filter:String(filter||'ALL'),
   filterLabel:STATUS_FILTER_LABELS[filter]||String(filter||'ALL'),
+  columnFilterLabel:String(columnFilterLabel||'').trim(),
  };
 }
 function csvCell(value){
@@ -91,6 +88,7 @@ export function monthlyCloseOverviewCsv(report){
   line(['Generado',report.generatedLabel]),
   line(['Filtro de estado',report.filterLabel]),
   line(['Busqueda de cliente',report.search||'Ninguna']),
+  line(['Filtros de encabezados',report.columnFilterLabel||'Ninguno']),
   line(['Clientes incluidos en detalle',report.displayed]),
   '',
   line(['RESUMEN GLOBAL DEL PERIODO']),
@@ -148,7 +146,7 @@ export function createMonthlyCloseOverviewPdf(report){
    setFont(8.5,false,muted);
    const context='Estado: '+pdfText(report.filterLabel)+'  |  Buscar: '+pdfText(report.search||'Sin filtro')+
      '  |  Clientes del detalle: '+report.displayed;
-   const contextLines=doc.splitTextToSize(context,usable);
+   const contextLines=doc.splitTextToSize(context+(report.columnFilterLabel?' | Otros filtros: '+pdfText(report.columnFilterLabel):''),usable);
    for(const txt of contextLines){doc.text(txt,left,y);y+=12;}
    y+=7;
    const gap=8,cardW=(usable-5*gap)/6;

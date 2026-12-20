@@ -2,7 +2,7 @@ import TBSReviewTracking from './TBSReviewTracking.jsx';
 import {exportReportSheets} from './tbsReportExport.js';
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
-import {buildCloseOverviewRows,closeOverviewTotals} from './tbsCloseOverview.js';
+import {buildCloseOverviewRows,closeOverviewTotals,closeColumnOptions,filterCloseOverviewRows,describeCloseColumnFilters,closePreparerLabel} from './tbsCloseOverview.js';
 import {
  makeMonthlyCloseOverviewExport,
  createMonthlyCloseOverviewPdf,monthlyCloseOverviewFilename,validCloseExportMonth,
@@ -10,6 +10,16 @@ import {
 
 const panel={background:'#fff',border:'1px solid #DFE5ED',borderRadius:10,padding:18};
 const input={padding:'9px 11px',borderRadius:6,border:'1px solid #CBD5E1',background:'#fff',color:'#1E293B'};
+const headerField={...input,padding:'6px 7px',fontSize:11,minWidth:0,width:'100%',boxSizing:'border-box'};
+const STATUS_OPTIONS=[['ALL','Todos'],['NOT_STARTED','No iniciados'],['IN_PROGRESS','En proceso'],['READY_FOR_REVIEW','Listos para revisión'],['CLOSED','Aprobados'],['CRITICAL','Con asuntos críticos']];
+function HeaderSelect({label,value,options,onChange,disabled}){
+  const active=value!=='ALL';
+  return <select aria-label={'Filtrar '+label} title={'Filtrar '+label} value={value} disabled={disabled} onChange={e=>onChange(e.target.value)}
+    style={{...headerField,background:active?'#E7F2FF':'#fff',borderColor:active?'#2D6DA4':'#CBD5E1',fontWeight:active?650:400}}>
+    {!options.some(([key])=>key===value)&&<option value={value}>Sin coincidencias</option>}
+    {options.map(([key,text])=><option key={key} value={key}>{text}</option>)}
+  </select>;
+}
 const styles={
   NOT_STARTED:{color:'#64748B',background:'#F1F5F9'},
   IN_PROGRESS:{color:'#945000',background:'#FFF2D7'},
@@ -47,6 +57,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
   const [reload,setReload]=useState(0);
   const [search,setSearch]=useState('');
   const [filter,setFilter]=useState('ALL');
+  const [columnFilters,setColumnFilters]=useState({});
   const [view,setView]=useState('summary');
   const clientKey=clients.map(c=>c.id).join(',');
 
@@ -97,15 +108,24 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
   const totals=closeOverviewTotals(rows);
   const allowedReviews=useMemo(()=>{const ids=new Set(clients.map(c=>c.id));return data.reviews.filter(r=>ids.has(r.client_id));},[clients,data.reviews]);
   const staff=new Map(data.staff.map(p=>[p.id,p.email]));
-  const visible=rows.filter(r=>{
-    const matches=(r.clientName||'').toLocaleLowerCase().includes(search.trim().toLocaleLowerCase());
-    return matches&&(filter==='ALL'||(filter==='CRITICAL'?r.critical>0:r.status===filter));
-  }).sort((a,b)=>{
-    if(a.critical!==b.critical)return b.critical-a.critical;
-    const rank={NOT_STARTED:0,IN_PROGRESS:1,READY_FOR_REVIEW:2,CLOSED:3};
-    const stateDiff=(rank[a.status]??4)-(rank[b.status]??4);
-    return stateDiff||a.clientName.localeCompare(b.clientName,'es');
-  });
+  const columnOptions=closeColumnOptions(rows,staff);
+  const visible=filterCloseOverviewRows(rows,{search,filter,columns:columnFilters});
+  const columnFilterLabel=describeCloseColumnFilters(columnFilters,columnOptions);
+  const activeFilterCount=Number(!!search.trim())+Number(filter!=='ALL')+Object.values(columnFilters).filter(v=>v&&v!=='ALL').length;
+  const changeColumn=(key,value)=>setColumnFilters(prev=>({...prev,[key]:value}));
+  function clearFilters(){setSearch('');setFilter('ALL');setColumnFilters({});}
+  const headerColumns=[
+    {key:'client',label:'Cliente',width:175},
+    {key:'reportRequired',label:'Reportes financieros',width:128},
+    {key:'status',label:'Estado',width:145},
+    {key:'progress',label:'Progreso',width:115},
+    {key:'doneNA',label:'Hecho / N/A',width:105},
+    {key:'pending',label:'Pendientes',width:100},
+    {key:'critical',label:'Críticos',width:100},
+    {key:'preparer',label:'Responsable',width:160},
+    {key:'action',label:'Acción',width:105},
+  ];
+
   // Prevent exports of the previous period during a new period's initial render.
   // All exports are snapshots of the selected period and current visible filters.
   const canExport=!loading&&!error&&loadedMonth===month&&validCloseExportMonth(month);
@@ -114,14 +134,14 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     setExportError('');
     try{
       const report=makeMonthlyCloseOverviewExport({
-        month,allRows:rows,visibleRows:visible,staff,search,filter,
+        month,allRows:rows,visibleRows:visible,staff,search,filter,columnFilterLabel,
       });
       const filename=monthlyCloseOverviewFilename(month,type);
       if(type==='pdf'){
         createMonthlyCloseOverviewPdf(report).save(filename);
       }else if(type==='xlsx'){
         exportReportSheets([
-          {name:'Resumen',rows:[['Monthly Close - CFO Overview',report.month],['Desde',report.from],['Hasta',report.to],['Generado',report.generatedLabel],['Filtro',report.filterLabel],['Búsqueda',report.search],['Clientes incluidos',report.displayed],[],['Indicador','Cantidad'],...Object.entries(report.summary)]},
+          {name:'Resumen',rows:[['Monthly Close - CFO Overview',report.month],['Desde',report.from],['Hasta',report.to],['Generado',report.generatedLabel],['Filtro',report.filterLabel],['Búsqueda',report.search],['Filtros de encabezados',report.columnFilterLabel||'Ninguno'],['Clientes incluidos',report.displayed],[],['Indicador','Cantidad'],...Object.entries(report.summary)]},
           {name:'Clientes',rows:[['Cliente','Reportes financieros','Estado','Progreso %','Tareas aplicables','Completadas','N/A','Pendientes','Críticos','Responsable','Actualizado'],...report.detail.map(r=>[r.client,r.reportRequired?'Sí':'No aplica',r.status,r.progress,r.total,r.done,r.notApplicable,r.pending,r.critical,r.preparer,r.updatedAt])]}
         ],filename,'xlsx','Monthly Close — CFO Overview');
       }else throw Error('Formato no admitido.');
@@ -156,7 +176,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       </div>
     </div>
     <p style={{fontSize:12,color:'#64748B',margin:'-5px 0 15px'}}>
-      PDF y Excel utilizan el mes seleccionado. Los indicadores generales incluyen todos los clientes; el detalle exportado respeta la búsqueda y el filtro de estado visibles. Seleccione «Todos» y borre la búsqueda para exportar el listado completo.
+      PDF y Excel utilizan el mes seleccionado. Los indicadores generales incluyen todos los clientes; el detalle respeta todos los filtros de los encabezados. Utilice «Limpiar filtros» para exportar el listado completo.
     </p>
     {error&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>No se pudo cargar el resumen: {error}</div>}
     {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>}
@@ -176,24 +196,23 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     <div style={{...panel}}>
       <div style={{display:'flex',justifyContent:'space-between',gap:10,flexWrap:'wrap',alignItems:'center',marginBottom:12}}>
         <div style={{fontSize:15,fontWeight:700,color:'#17365D'}}>Estado por cliente {loading?'':`(${visible.length})`}</div>
-        <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
-          <input style={{...input,minWidth:185}} aria-label="Buscar cliente" placeholder="Buscar cliente…" value={search} onChange={e=>setSearch(e.target.value)}/>
-          <select aria-label="Filtrar estado" style={input} value={filter} onChange={e=>setFilter(e.target.value)}>
-            <option value="ALL">Todos</option>
-            <option value="NOT_STARTED">No iniciados</option>
-            <option value="IN_PROGRESS">En proceso</option>
-            <option value="READY_FOR_REVIEW">Listos para revisión</option>
-            <option value="CLOSED">Aprobados</option>
-            <option value="CRITICAL">Con asuntos críticos</option>
-          </select>
+        <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+          {activeFilterCount>0&&<span style={{fontSize:12,color:'#175A96',fontWeight:600}}>{activeFilterCount} filtro(s) activo(s)</span>}
+          <button type="button" style={{...input,fontSize:12,cursor:'pointer',fontWeight:600}} disabled={!activeFilterCount} onClick={clearFilters}>Limpiar filtros</button>
         </div>
       </div>
       <div style={{overflowX:'auto'}}>
         <div className="tbs-table-scroll" tabIndex={0}>
-<table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+<table style={{width:'100%',minWidth:1150,tableLayout:'fixed',borderCollapse:'collapse',fontSize:12}}>
           <thead><tr style={{background:'#F1F5F9',textAlign:'left'}}>
-            {['Cliente','Reportes financieros','Estado','Progreso','Hecho / N/A','Pendientes','Críticos','Responsable','Acción'].map(x=>
-              <th key={x} scope="col" style={{padding:10,whiteSpace:'nowrap'}}>{x}</th>)}
+            {headerColumns.map(({key,label,width})=>
+              <th key={key} scope="col" style={{padding:'9px 8px',width,boxSizing:'border-box',verticalAlign:'top',background:'#F1F5F9'}}>
+                <div style={{marginBottom:key==='action'?0:7,whiteSpace:'nowrap'}}>{label}</div>
+                {key==='client'?<input aria-label="Buscar cliente" title="Filtrar Cliente" placeholder="Buscar cliente…" maxLength={150} value={search} disabled={loading} onChange={e=>setSearch(e.target.value)}
+                  style={{...headerField,background:search.trim()?'#E7F2FF':'#fff',borderColor:search.trim()?'#2D6DA4':'#CBD5E1'}}/>:
+                 key==='status'?<HeaderSelect label={label} value={filter} options={STATUS_OPTIONS} onChange={setFilter} disabled={loading}/>:
+                 key!=='action'&&<HeaderSelect label={label} value={columnFilters[key]||'ALL'} options={columnOptions[key]} onChange={value=>changeColumn(key,value)} disabled={loading}/>}
+              </th>)}
           </tr></thead>
           <tbody>{!loading&&visible.map(row=><tr key={row.clientId} style={{borderBottom:'1px solid #E2E8F0'}}>
             <td style={{padding:10,minWidth:160,fontWeight:600}}>{row.clientName}</td>
@@ -216,7 +235,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
             <td style={{padding:10,color:row.critical>0?'#B91C1C':'#64748B',fontWeight:row.critical>0?700:400}}>
               {row.critical>0?`${row.critical} requieren acción`:'0'}
             </td>
-            <td style={{padding:10,minWidth:135,overflowWrap:'anywhere'}}>{staff.get(row.preparerId)||'Sin asignar'}</td>
+            <td style={{padding:10,minWidth:135,overflowWrap:'anywhere'}}>{closePreparerLabel(staff,row.preparerId)}</td>
             <td style={{padding:10}}>
               <button type="button" style={{background:'#17365D',color:'#fff',border:0,borderRadius:5,
                 fontSize:12,padding:'7px 9px',cursor:'pointer',whiteSpace:'nowrap'}}
