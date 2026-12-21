@@ -1,6 +1,7 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
 import {BarChart,Bar,XAxis,YAxis,CartesianGrid,Tooltip,Legend,ResponsiveContainer,ReferenceLine} from 'recharts';
+import {approvedPortalRows} from './tbsClientAccess.js';
 import {BENCHMARK_METRICS,BENCHMARK_SECTORS,SUMMARY_METRICS,PORTAL_MONTHS,benchmarkLight,benchmarkSentence,latestCompleteSnapshot} from './tbsClientPortal.js';
 
 const panel={background:'#fff',border:'1px solid #DFE5ED',borderRadius:9,padding:17,marginTop:14};
@@ -47,9 +48,17 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
     .select('period_start,data_complete,metrics,calculated_at')
     .eq('client_id',clientId).order('period_start',{ascending:false}).limit(36);
    if(cancelled)return;
+   // Clients only receive approved months through RLS; staff preview applies the same rule.
+   let closes=[];
+   if(!err&&isStaff){
+    const res=await supabase.from('tbs_monthly_closes').select('period_start,status').eq('client_id',clientId);
+    if(cancelled)return;
+    if(res.error){setError(res.error.message);setRows([]);setLoading(false);return;}
+    closes=res.data||[];
+   }
    if(err){setError(err.message);setRows([]);}
    else{
-    const list=data||[];
+    const list=isStaff?approvedPortalRows(data||[],closes):(data||[]);
     setRows(list);
     const latest=latestCompleteSnapshot(list);
     setPeriod(latest?.period_start||'');
@@ -57,7 +66,7 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
    setLoading(false);
   })();
   return ()=>{cancelled=true;};
- },[clientId]);
+ },[clientId,isStaff]);
 
  useEffect(()=>{
   if(!period){setBench({sector:null,metrics:{}});return;}
@@ -106,7 +115,7 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
   {!current?<div style={panel}>
    <strong style={{color:'#17365D'}}>Tu resumen aún no está publicado.</strong>
    <p style={{fontSize:13,color:'#52647B',marginBottom:0}}>{isStaff
-    ?'Publica los resultados desde Reports → Reporte Financiero Ejecutivo → "Publicar en portal del cliente".'
+    ?'Solo se muestran meses con Monthly Close aprobado. Aprueba el cierre y publica desde Reports → Reporte Financiero Ejecutivo → "Publicar en portal del cliente".'
     :'TBS publicará aquí tus resultados mensuales al completar el cierre del mes.'}</p>
   </div>:<>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(170px,1fr))',gap:12,marginTop:14}}>
@@ -148,7 +157,7 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
      <strong style={{color:'#17365D'}}>Comparativa con negocios similares</strong>
      {bench.sector&&<span style={{fontSize:12.5,color:'#52647B'}}>Sector: {BENCHMARK_SECTORS[bench.sector]||bench.sector}</span>}
     </div>
-    <p style={{fontSize:12.5,color:'#52647B',margin:'6px 0 4px'}}>Se compara contra clientes de TBS del mismo sector con contabilidad mensual. Solo se muestran rangos de grupos de 5 negocios o más; nunca datos de otro negocio.</p>
+    <p style={{fontSize:12.5,color:'#52647B',margin:'6px 0 4px'}}>Se compara contra clientes de TBS del mismo sector con contabilidad mensual y cierre aprobado. Solo se muestran rangos de grupos de 5 negocios o más; nunca datos de otro negocio.</p>
     {benchLoading?<div style={{fontSize:13,color:'#6B7280'}}>Calculando comparativa…</div>
      :bench.error?<div role="alert" style={{fontSize:13,color:'#791F1F'}}>No se pudo calcular la comparativa: {bench.error}</div>
      :!bench.sector?<div style={{fontSize:13,color:'#52647B'}}>Tu industria todavía no tiene un grupo de comparación. TBS te avisará cuando esté disponible.</div>
@@ -168,7 +177,7 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
       })}
      </div>}
    </div>
-   <div style={{fontSize:11.5,color:'#64748B',marginTop:10}}>Cifras del cierre contable preparado por TBS, sujetas a ajustes posteriores. TBS ofrece gestión y consultoría empresarial; no sustituye servicios de un CPA licenciado.</div>
+   <div style={{fontSize:11.5,color:'#64748B',marginTop:10}}>Cifras de meses con cierre contable aprobado por TBS. TBS ofrece gestión y consultoría empresarial; no sustituye servicios de un CPA licenciado.</div>
   </>}
  </div>;
 }
