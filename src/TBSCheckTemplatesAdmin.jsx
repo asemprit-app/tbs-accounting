@@ -9,8 +9,7 @@ export default function TBSCheckTemplatesAdmin({ clients, selectedClientId, onSw
   async function refresh() {
     setBusy(true);
     setError('');
-    const { data, error: loadError } = await supabase.from('tbs_check_print_profiles')
-      .select('client_id, library, updated_at').order('updated_at', { ascending: false });
+    const { data, error: loadError } = await supabase.rpc('tbs_cfo_check_templates');
     if (loadError) setError(loadError.message);
     else setRows(data || []);
     setBusy(false);
@@ -27,7 +26,7 @@ export default function TBSCheckTemplatesAdmin({ clients, selectedClientId, onSw
         </button>
       </div>
       <div style={{ fontSize: 13, color: '#516170', marginBottom: 16 }}>
-        Custom check calibrations are saved separately for each client in the TBS database. Only staff can view this all-client list.
+        Custom check calibrations are saved separately for each client in the TBS database. Only the authorized CFO can view this all-client list.
         Open Payroll or Services for the selected client to adjust and save their templates.
       </div>
       {error && <div role="alert" style={{ color: '#B00020', marginBottom: 12 }}>Cannot load check templates: {error}</div>}

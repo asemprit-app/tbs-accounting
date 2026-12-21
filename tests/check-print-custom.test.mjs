@@ -89,11 +89,11 @@ test('Custom date and amount underlines fit displayed text; memo is three inches
   assert.match(layout, /memo: \{ label: 'Memo', x: 0\.34, y: 2\.12, width: 3\.00 \}/);
 });
 
-test('Client check calibrations persist in database and admin view requires staff', () => {
+test('Client check calibrations persist in database and admin view requires the verified CFO', () => {
   assert.ok(modal.includes("supabase.from('tbs_check_print_profiles')"));
   assert.ok(modal.includes(".eq('client_id', clientId)"));
   assert.ok(modal.includes(".upsert({ client_id: clientId, library: next"));
-  assert.ok(app.includes("{isStaff && tab === 'check-templates' && <TBSCheckTemplatesAdmin"));
+  assert.ok(app.includes("{isCfo && tab === 'check-templates' && <TBSCheckTemplatesAdmin"));
   assert.ok(app.includes("{ id: 'check-templates', label: 'Check Templates'"));
 });
 

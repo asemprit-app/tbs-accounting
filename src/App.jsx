@@ -30,6 +30,7 @@ import TBSMonthlyCloseOverview from './TBSMonthlyCloseOverview.jsx';
 import TBSClientRequests from './TBSClientRequests';
 import TBSClientPortal from './TBSClientPortal.jsx';
 import { CLIENT_ACCESS_PORTAL, CLIENT_ACCESS_OPERATIONS, CLIENT_ACCESS_INVOICING, CLIENT_ACCESS_LOYALTY, CLIENT_ACCESS_OPTIONS, normalizeClientAccessLevel, clientAccessTabs, clientAccessNavItems, canManageClientAccess } from './tbsClientAccess.js';
+import {canOpenStaffWorkspaceTab,staffAccessNavItems,groupWorkspaceNav} from './tbsWorkspaceNavigation.js';
 import TBSCheckTemplatesAdmin from './TBSCheckTemplatesAdmin';
 import TBSStaffInvite from './TBSStaffInvite.jsx';
 import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.jsx';
@@ -986,6 +987,7 @@ export default function App() {
       clientId={selectedClientId}
       isStaff={profile.role === 'staff'}
       isSupervisor={isSupervisor(profile)}
+      isCfo={canManageClientAccess(session.user,profile)}
       clients={clients}
       selectedClientId={selectedClientId}
       onSwitchClient={(id) => { window.localStorage.setItem('tbs_last_client_id', id); setSelectedClientId(id); }}
@@ -1002,12 +1004,13 @@ export default function App() {
   );
 }
 
-function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false }) {
+function Workspace({ clientId, isStaff, isSupervisor, isCfo=false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false }) {
   const portalLimited = accessRole !== 'staff';
   const allowedTabs=clientAccessTabs(clientAccessLevel);
   const canPayroll=isStaff||clientAccessLevel===CLIENT_ACCESS_OPERATIONS;
   const canInvoicing=isStaff||clientAccessLevel===CLIENT_ACCESS_INVOICING;
-  const canLoyalty=isStaff||clientAccessLevel===CLIENT_ACCESS_LOYALTY;
+  const canLoyalty=isStaff?isCfo:clientAccessLevel===CLIENT_ACCESS_LOYALTY;
+  const canPortal=!isStaff||isCfo;
   const portalOnly=portalLimited&&clientAccessLevel===CLIENT_ACCESS_PORTAL;
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -1028,7 +1031,9 @@ function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId,
     if(kpiGuard.saving){window.alert('Espere a que termine la verificación del KPI antes de salir.');return false;}
     return !kpiGuard.dirty||window.confirm('Hay cambios de KPI sin guardar o verificar. ¿Desea descartarlos y salir?');
   }
-  function navigateTab(next){if(portalLimited&&!allowedTabs.includes(next))return;if(next===tab||canLeaveKpi())setTab(next);}
+  function canOpenTab(next){return portalLimited?allowedTabs.includes(next):canOpenStaffWorkspaceTab(next,{isCfo,isSupervisor});}
+  function navigateTab(next){if(!canOpenTab(next))return;if(next===tab||canLeaveKpi())setTab(next);}
+  useEffect(()=>{if(!canOpenTab(tab))setTab(portalLimited?'client-portal':'dashboard');},[tab,portalLimited,isCfo,isSupervisor,clientAccessLevel]);
   function switchClientGuarded(id){if(id===selectedClientId||canLeaveKpi())onSwitchClient(id);}
   function logoutGuarded(){if(canLeaveKpi())onLogout();}
   const [transactions, setTransactionsRaw] = useState([]);
@@ -1652,7 +1657,7 @@ async function fetchAllRows(table, clientId, orderCol) {
 
   return (
     <div style={{ display: 'flex', minHeight: '640px', fontFamily: 'system-ui, sans-serif', background: '#F4F6F8', color: '#1F2933' }}>
-      <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} portalLimited={portalLimited} clientAccessLevel={clientAccessLevel} canGrantClientAccess={canGrantClientAccess} clients={clients}
+      <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} isCfo={isCfo} portalLimited={portalLimited} clientAccessLevel={clientAccessLevel} canGrantClientAccess={canGrantClientAccess} clients={clients}
         selectedClientId={selectedClientId} onSwitchClient={switchClientGuarded} onAddClient={onAddClient} onEditClient={onEditClient} onDeleteClient={onDeleteClient} addClientBusy={addClientBusy} onLogout={logoutGuarded} userEmail={userEmail} businessName={businessName} />
       <div style={{ flex: 1, padding: '24px 28px', overflow: 'auto' }}>
         {portalLimited && !portalOnly && (
@@ -1670,7 +1675,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         ) : (
         <>
         {(isStaff||allowedTabs.includes('client-requests')) && tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
-        {tab === 'client-portal' && <TBSClientPortal clientId={selectedClientId} businessName={businessName} isStaff={isStaff} />}
+        {canPortal && tab === 'client-portal' && <TBSClientPortal clientId={selectedClientId} businessName={businessName} isStaff={isStaff} />}
         {isStaff && tab === 'monthly-close' && <TBSControlCenter clientId={selectedClientId} view="close" financialReportsRequired={clients.find(c=>c.id===selectedClientId)?.financial_reports_required!==false} />}
         {isSupervisor && tab === 'monthly-close-overview' && <TBSMonthlyCloseOverview clients={clients}
           onOpenClient={(id,period)=>{
@@ -1685,7 +1690,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         {isStaff && tab === 'operational-kpis' && <TBSOperationalKPIs clientId={selectedClientId} businessName={businessName} onPendingChange={setKpiGuard} />}
         {canLoyalty && tab === 'loyalty' && <TBSLoyalty clientId={selectedClientId} businessName={businessName} isStaff={isStaff} accounts={accounts} newId={uid} onPostJournalEntry={isStaff?je => setJournalEntries(prev => [...prev, je]):undefined} />}
         {isStaff && tab === 'tbs-review' && <TBSControlCenter clientId={selectedClientId} view="review" />}
-        {isStaff && tab === 'check-templates' && <TBSCheckTemplatesAdmin clients={clients} selectedClientId={selectedClientId} onSwitchClient={onSwitchClient} />}
+        {isCfo && tab === 'check-templates' && <TBSCheckTemplatesAdmin clients={clients} selectedClientId={selectedClientId} onSwitchClient={onSwitchClient} />}
         {!portalLimited && tab === 'dashboard' && <Dashboard summary={summary} transactions={transactions} invoices={invoices} accounts={accounts} journalEntries={journalEntries} invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal} invoiceRevenueSubtotal={invoiceRevenueSubtotal} />}
         {!portalLimited && tab === 'transactions' && (
           <TransactionsView
@@ -1768,7 +1773,7 @@ async function fetchAllRows(table, clientId, orderCol) {
   );
 }
 
-function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimited, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
+function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false, portalLimited, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState('');
   const [editingClient, setEditingClient] = useState(false);
@@ -1891,7 +1896,8 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     { id: 'client-requests', label: 'Client Requests', icon: FileText },
     { id: 'client-portal', label: isStaff ? 'Portal del cliente' : 'Mi negocio', icon: LayoutDashboard },
   ];
-  const items = portalLimited ? clientAccessNavItems(allItems,clientAccessLevel) : allItems;
+  const items = portalLimited ? clientAccessNavItems(allItems,clientAccessLevel) : staffAccessNavItems(allItems,{isCfo,isSupervisor});
+  const navGroups=groupWorkspaceNav(items,{isStaff});
   return (
     <div style={{ width: 210, background: '#17365D', color: '#fff', padding: '20px 12px', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ fontWeight: 700, fontSize: 16, padding: '0 10px 12px' }}>{businessName || 'Accounting'}</div>
@@ -1985,15 +1991,19 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
           )}
         </>
       )}
-      {items.map(it => {
+      <nav aria-label={isStaff?'TBS Engine modules':'Client modules'} style={{display:'flex',flexDirection:'column',gap:8}}>
+      {navGroups.map(group=><div key={group.label}>
+        <div style={{padding:'7px 10px 4px',fontSize:10,fontWeight:600,color:'#B8CDE4',textTransform:'uppercase',letterSpacing:'.05em'}}>{group.label}</div>
+        {group.items.map(it => {
         const Icon = it.icon;
         const active = tab === it.id;
         return (
-          <div key={it.id} onClick={() => setTab(it.id)}
+          <button type="button" key={it.id} onClick={() => setTab(it.id)} aria-current={active?'page':undefined}
             style={{
-              display: 'flex', alignItems: 'center', gap: 10, padding: '10px 10px', borderRadius: 6,
-              cursor: 'pointer', marginBottom: 4, background: active ? 'rgba(255,255,255,0.15)' : 'transparent',
-              fontSize: 14, fontWeight: active ? 600 : 400,
+              width:'100%',border:'none',color:'#fff',textAlign:'left',
+              display: 'flex', alignItems: 'center', gap: 9, padding: '9px 10px', borderRadius: 6,
+              cursor: 'pointer', marginBottom: 2, background: active ? 'rgba(255,255,255,0.17)' : 'transparent',
+              fontSize: 13, fontWeight: active ? 600 : 400,
             }}>
             <Icon size={17} />
             <span style={{ flex: 1 }}>{it.label}</span>
@@ -2002,9 +2012,11 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
                 {it.badge}
               </span>
             )}
-          </div>
+          </button>
         );
       })}
+      </div>)}
+      </nav>
       <div style={{ flex: 1 }} />
       <div style={{ borderTop: '1px solid rgba(255,255,255,0.15)', paddingTop: 10, fontSize: 13 }}>
         <div style={{ opacity: 0.8, marginBottom: 6, wordBreak: 'break-all' }}>{userEmail}</div>
