@@ -1,5 +1,6 @@
 -- Portal-only client access ("Mi negocio"): profiles.access_level = 'portal'.
--- 1) Clients see only months whose Monthly Close is approved (CLOSED).
+-- 1) Clients see only months whose Monthly Close is approved (CLOSED). Per Armando
+--    (2026-12-21), every month before September 2026 counts as approved.
 -- 2) Benchmarks use only approved months.
 -- 3) Portal-only users are blocked by RESTRICTIVE policies from every other
 --    client-scoped table, so they can only read their own published snapshots.
@@ -22,10 +23,11 @@ create policy tbs_health_client_read on public.tbs_client_health_snapshots
   using (
     client_id = public.tbs_current_client_id()
     and data_complete
-    and exists (select 1 from public.tbs_monthly_closes mc
-                where mc.client_id = tbs_client_health_snapshots.client_id
-                  and date_trunc('month', mc.period_start) = tbs_client_health_snapshots.period_start
-                  and mc.status = 'CLOSED')
+    and (tbs_client_health_snapshots.period_start < date '2026-09-01'
+         or exists (select 1 from public.tbs_monthly_closes mc
+                    where mc.client_id = tbs_client_health_snapshots.client_id
+                      and date_trunc('month', mc.period_start) = tbs_client_health_snapshots.period_start
+                      and mc.status = 'CLOSED'))
   );
 
 create or replace function public.tbs_portal_benchmarks(p_client_id uuid, p_period_start date)
@@ -54,10 +56,11 @@ begin
       and c.id not in ('1c1153da-0789-4981-a2d0-e2efb320c284'::uuid, 'ca067f47-b0b1-410c-ab16-5ca36f9ac975'::uuid)
       and s.period_start = date_trunc('month', p_period_start)::date
       and s.data_complete
-      and exists (select 1 from public.tbs_monthly_closes mc
-                  where mc.client_id = s.client_id
-                    and date_trunc('month', mc.period_start) = s.period_start
-                    and mc.status = 'CLOSED')
+      and (s.period_start < date '2026-09-01'
+           or exists (select 1 from public.tbs_monthly_closes mc
+                      where mc.client_id = s.client_id
+                        and date_trunc('month', mc.period_start) = s.period_start
+                        and mc.status = 'CLOSED'))
   ), vals as (
     select m.metric, (p.metrics ->> m.metric)::numeric as v
     from peers p
