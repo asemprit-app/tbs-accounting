@@ -13,7 +13,7 @@ test('monthly close offers explicit N/A status and uses canonical order',()=>{
 });
 test('CFO overview is only reachable through supervisor-only navigation',()=>{
  assert.match(app,/isSupervisor && tab === 'monthly-close-overview'/);
- assert.match(app,/CFO Close Overview/);
+ assert.match(app,/id: 'monthly-close-overview', label: 'CFO Overview'/);
  assert.match(app,/tbs_open_tab_once/);
  assert.match(overview,/tbs_monthly_closes/);
  assert.match(overview,/tbs_close_tasks/);
