@@ -25,20 +25,29 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   setBusy(true);setError('');setNotice('');
   try{const outcome=await fn();await load();setNotice(typeof outcome==='string'?outcome:'Saved successfully.')}catch(e){setError(e.message||String(e))}finally{setBusy(false)}
  }
+ async function notifyRequest(requestId){
+  const {data:auth,error:authError}=await supabase.auth.getSession();
+  if(authError||!auth?.session?.access_token)throw Error('Staff session expired. Please sign in again.');
+  const response=await fetch('/api/send-client-request',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify({requestId})});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.success)throw Error(result.error||'Email provider unavailable');
+  const count=result.accepted+' of '+result.attempted+' recipient(s)';
+  return result.accepted<result.attempted?'Email notification partially accepted ('+count+'). Some recipients could not be notified.':'Notification email accepted for delivery ('+count+').';
+ }
+ async function resendNotification(){
+  if(!isStaff||!selected||closed(selected.status)||busy)return;
+  if(!window.confirm('Send an email notification for this existing request? Recipients who received it before may receive another email.'))return;
+  await run(()=>notifyRequest(selected.id));
+ }
  async function createRequest(){
-  if(!title.trim())return;
+  if(!isStaff||!title.trim()||busy)return;
   await run(async()=>{
    const {data:{user},error}=await supabase.auth.getUser();if(error)throw error;
    const saved=unwrap(await supabase.from('tbs_client_requests').insert({client_id:clientId,title:title.trim(),details:details.trim()||null,due_date:dueDate||null,status:'OPEN',created_by:user?.id}).select('id').single());
    setTitle('');setDetails('');setDueDate('');
    // Notification is separate from database persistence: email failure never deletes a saved request.
    try {
-    const {data:auth,error:authError}=await supabase.auth.getSession();
-    if(authError||!auth?.session?.access_token)throw Error('Staff session expired');
-    const response=await fetch('/api/send-client-request',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify({requestId:saved.id})});
-    const result=await response.json().catch(()=>({}));
-    if(!response.ok||!result.success)throw Error(result.error||'Email provider unavailable');
-    return 'Request saved. Notification email accepted for delivery ('+result.accepted+' recipient(s)).';
+    return 'Request saved. '+await notifyRequest(saved.id);
    } catch(mailError) {
     return 'Request saved in TBS, but the email notification was not accepted: '+(mailError.message||String(mailError));
    }
@@ -94,7 +103,7 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   <h2>{isStaff?'TBS Client Requests':'Document & Information Requests'}</h2>
   <p style={{color:'#64748b',fontSize:13}}>Requests, messages and private documents are stored in TBS. When staff creates a request, an email notification is sent to the client's registered portal email; actual delivery depends on the email provider.</p>
   {error&&<div role="alert" style={{...panel,color:'#b91c1c'}}>{error}</div>}
-  {notice&&<p style={{color:'#166534'}}>{notice}</p>}
+  {notice&&<p role="status" style={{color:/not accepted|partially accepted/.test(notice)?'#92400e':'#166534'}}>{notice}</p>}
   {isStaff&&<div style={panel}><h3>New client request</h3>
    <div style={{display:'grid',gap:9,maxWidth:640}}>
     <input style={input} maxLength={180} placeholder="Requested document or information" value={title} onChange={e=>setTitle(e.target.value)}/>
@@ -117,7 +126,8 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   {selected&&<div style={panel}>
    <h3>{selected.title}</h3><p style={{whiteSpace:'pre-wrap'}}>{selected.details||'No additional instructions.'}</p>
    <p style={{fontSize:13,color:'#64748b'}}>Status: <strong>{selected.status}</strong> · Due: {selected.due_date||'Not set'}</p>
-   {isStaff&&<div style={{display:'flex',gap:8,marginBottom:15}}>
+   {isStaff&&<div style={{display:'flex',gap:8,marginBottom:15,flexWrap:'wrap'}}>
+    {!closed(selected.status)&&<button disabled={busy} style={{...btn,background:'#35628C'}} onClick={resendNotification}>Resend email notification</button>}
     {!closed(selected.status)&&<button disabled={busy} style={btn} onClick={()=>changeStatus('COMPLETED')}>Mark completed</button>}
     {!closed(selected.status)&&<button disabled={busy} style={{...btn,background:'#9a3412'}} onClick={()=>changeStatus('CANCELLED')}>Cancel</button>}
     {closed(selected.status)&&<button disabled={busy} style={btn} onClick={()=>changeStatus('OPEN')}>Reopen</button>}

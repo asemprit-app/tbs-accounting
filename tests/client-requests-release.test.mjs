@@ -30,3 +30,10 @@ test('request persists even if email fails',()=>{
  assert.match(request,/Request saved in TBS, but the email notification was not accepted/);
  assert.match(request,/\.select\('id'\)\.single\(\)/);
 });
+
+test('client request notifications use existing RLS and do not notify clients lacking module access',()=>{
+ assert.match(api,/scoped\.from\('tbs_client_requests'\)/);
+ assert.match(api,/\.eq\('access_level',CLIENT_ACCESS_OPERATIONS\)/);
+ assert.match(request,/Resend email notification/);
+ assert.match(request,/notifyRequest\(selected\.id\)/);
+});
