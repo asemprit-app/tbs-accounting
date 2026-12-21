@@ -28,6 +28,7 @@ import { INDUSTRY_OPTIONS, normalizeIndustry } from './tbsExecutiveReportRules.j
 import {previousComparablePeriod} from './tbsExecutiveReportRules.js';
 import TBSMonthlyCloseOverview from './TBSMonthlyCloseOverview.jsx';
 import TBSClientRequests from './TBSClientRequests';
+import TBSClientPortal from './TBSClientPortal.jsx';
 import TBSCheckTemplatesAdmin from './TBSCheckTemplatesAdmin';
 import TBSStaffInvite from './TBSStaffInvite.jsx';
 import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.jsx';
@@ -985,7 +986,7 @@ function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId,
   const [loadError, setLoadError] = useState('');
   const [kpiGuard,setKpiGuard]=useState({saving:false,dirty:false});
   const [tab, setTab] = useState(()=>{
-    if(portalLimited)return 'payroll';
+    if(portalLimited)return 'client-portal';
     const requested=window.sessionStorage.getItem('tbs_open_tab_once');
     if(requested==='monthly-close'){
       window.sessionStorage.removeItem('tbs_open_tab_once');
@@ -1619,7 +1620,7 @@ async function fetchAllRows(table, clientId, orderCol) {
       <div style={{ flex: 1, padding: '24px 28px', overflow: 'auto' }}>
         {portalLimited && (
           <div style={{ background: '#EAF3DE', color: '#27500A', padding: '9px 12px', borderRadius: 8, marginBottom: 14, fontSize: 13 }}>
-            Client access: Payroll and Services only. Checks can be printed from saved Payroll or Service entries, keeping them in the corresponding register.
+            Client access: Mi negocio, Payroll, Services and Client Requests. Checks can be printed from saved Payroll or Service entries, keeping them in the corresponding register.
           </div>
         )}
         {loadError && (
@@ -1632,6 +1633,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         ) : (
         <>
         {tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
+        {tab === 'client-portal' && <TBSClientPortal clientId={selectedClientId} businessName={businessName} isStaff={isStaff} />}
         {isStaff && tab === 'monthly-close' && <TBSControlCenter clientId={selectedClientId} view="close" financialReportsRequired={clients.find(c=>c.id===selectedClientId)?.financial_reports_required!==false} />}
         {isSupervisor && tab === 'monthly-close-overview' && <TBSMonthlyCloseOverview clients={clients}
           onOpenClient={(id,period)=>{
@@ -1853,8 +1855,9 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
       { id: 'check-templates', label: 'Check Templates', icon: Printer }
     ] : []),
     { id: 'client-requests', label: 'Client Requests', icon: FileText },
+    { id: 'client-portal', label: isStaff ? 'Portal del cliente' : 'Mi negocio', icon: LayoutDashboard },
   ];
-  const items = portalLimited ? allItems.filter(it => it.id === 'payroll' || it.id === 'services' || it.id === 'client-requests') : allItems;
+  const items = portalLimited ? allItems.filter(it => it.id === 'client-portal' || it.id === 'payroll' || it.id === 'services' || it.id === 'client-requests') : allItems;
   return (
     <div style={{ width: 210, background: '#17365D', color: '#fff', padding: '20px 12px', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ fontWeight: 700, fontSize: 16, padding: '0 10px 12px' }}>{businessName || 'Accounting'}</div>
