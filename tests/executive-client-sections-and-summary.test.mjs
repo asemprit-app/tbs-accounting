@@ -77,3 +77,17 @@ test('UI saves explicit section preferences and previews the selected client del
  assert.match(component,/Secciones incluidas:/);
  assert.match(sql,/ADD COLUMN IF NOT EXISTS client_sections/);
 });
+
+test('executive operational charts and descriptive analysis respect the selected section',async()=>{
+ const operationalVisuals=[{metricId:'p',name:'Pacientes atendidos',unit:'pacientes',
+  series:[{month:'2026-03-01',label:'mar 26',value:null},{month:'2026-04-01',label:'abr 26',value:0},{month:'2026-05-01',label:'may 26',value:20},{month:'2026-06-01',label:'jun 26',value:null},{month:'2026-07-01',label:'jul 26',value:22},{month:'2026-08-01',label:'ago 26',value:25}],
+  analysis:'ago 26: 25 pacientes. Aumentó 3 pacientes frente a jul 26.'}];
+ const report=payload({clientSections:['operational'],operationalRows:[],operationalVisuals});
+ const content=pdfText(createExecutivePdf(report));
+ assert.match(content,/Pacientes atendidos/);
+ assert.match(content,/N\/D/);
+ assert.match(content,/frente a jul 26/);
+ assert.doesNotMatch(pdfText(createExecutivePdf({...report,clientSections:['summary']})),/Pacientes atendidos/);
+ const blob=await buildExecutiveWord(report);
+ assert.equal(Buffer.from(await blob.arrayBuffer()).subarray(0,4).toString('hex'),'504b0304');
+});

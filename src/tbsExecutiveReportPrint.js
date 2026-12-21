@@ -1,5 +1,7 @@
 // User-triggered, client-side print layout. Uses only report values and
 // staff-entered market evidence. Escaping prevents notes from injecting HTML.
+import {includeExecutiveSection} from './tbsExecutiveSections.js';
+import {operationalMetricFormat} from './tbsOperationalMetrics.js';
 const htmlEscape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const money=value=>Number(value).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});
 const pct=value=>Number(value).toLocaleString('es-PR',{minimumFractionDigits:1,maximumFractionDigits:1})+'%';
@@ -20,7 +22,16 @@ function barChart(heading,entries){
     '<div class="chartvalue">'+money(value)+'</div></div>';
  }).join('')+'</div>';
 }
-export function executiveReportPrintHtml({businessName,from,to,industryLabel,metrics=[],metricValues={},prior,narrative,financials,notes,comparisonPeriod=null,comparison=[],comparisonHasActivity=false}){
+function operationalPrintChart(row){
+ const values=row.series.filter(p=>p.value!==null).map(p=>p.value);
+ const lo=Math.min(0,...values),hi=Math.max(0,...values),span=hi-lo||1,zero=100*(0-lo)/span;
+ return '<div class="chart" style="break-inside:avoid-page;margin-bottom:10px"><h3>'+htmlEscape(row.name)+' ('+htmlEscape(row.unit)+')</h3>'+row.series.map((p,i)=>{
+  const pos=p.value===null?zero:100*(p.value-lo)/span;
+  const bar=p.value===null?'':'<div style="position:absolute;left:'+Math.min(pos,zero)+'%;width:'+Math.abs(pos-zero)+'%;min-width:1px;height:100%;background:'+(i===row.series.length-1?'#17365D':'#779BBB')+'"></div>';
+  return '<div style="display:grid;grid-template-columns:58px 1fr 100px;align-items:center;gap:10px;margin:4px 0"><span>'+htmlEscape(p.label)+'</span><div style="position:relative;height:12px;background:#EDF1F5">'+bar+'<div style="position:absolute;left:'+zero+'%;height:100%;width:1px;background:#64748B"></div></div><span style="text-align:right">'+htmlEscape(operationalMetricFormat(p.value,row.unit))+'</span></div>';
+ }).join('')+'<p class="sub">'+htmlEscape(row.analysis)+'</p></div>';
+}
+export function executiveReportPrintHtml({businessName,from,to,industryLabel,metrics=[],metricValues={},prior,narrative,financials,notes,comparisonPeriod=null,comparison=[],comparisonHasActivity=false,operationalVisuals=[],clientSections}){
  const comparisonTable=comparisonPeriod&&comparison.length?
   '<section><h2>Comparación de períodos seleccionados</h2>'+
   '<p class="sub"><strong>Principal:</strong> '+htmlEscape(from)+' al '+htmlEscape(to)+
@@ -52,6 +63,7 @@ export function executiveReportPrintHtml({businessName,from,to,industryLabel,met
   (reportIssues.length?'<div class="flag"><strong>Validación contable pendiente:</strong> '+htmlEscape(reportReady)+'</div>':'<div class="note">'+htmlEscape(reportReady)+'</div>')+'</section>'+
   '<section><h2>Indicadores financieros seleccionados</h2><table><thead><tr><th>Indicador / qué significa</th><th class="value">Resultado</th></tr></thead><tbody>'+selectedMetrics+'</tbody></table></section>'+
   comparisonTable+
+  (includeExecutiveSection({clientSections},'operational')&&operationalVisuals.length?'<section><h2>Operational KPIs · Indicadores operacionales</h2><p class="sub">Historial de seis meses calendario. N/D = sin medición disponible.</p>'+operationalVisuals.map(operationalPrintChart).join('')+'</section>':'')+
   '<section class="section"><h2>Gráficas financieras</h2><div class="charts">'+
   barChart('Resultados del período',[{label:'Ventas',value:metricValues.revenue},{label:'Gastos totales',value:metricValues.expenses},{label:'Ganancia neta',value:metricValues.net_income}])+
   barChart('Cuentas al cierre',[{label:'Efectivo contable',value:metricValues.cash},{label:'A/R contable',value:metricValues.receivables},{label:'Pasivos contables',value:metricValues.liabilities}])+

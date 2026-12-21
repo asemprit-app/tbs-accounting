@@ -11,7 +11,8 @@ import {EXECUTIVE_SECTIONS,DEFAULT_CLIENT_SECTIONS,normalizeClientSections,simpl
 import {monthlySalesSeries} from './tbsExecutiveMonthlySales.js';
 import TBSMonthlySalesVisual from './TBSMonthlySalesVisual.jsx';
 import {useOperationalData} from './TBSOperationalKPIs.jsx';
-import {operationalMetricSummary,operationalMetricFormat} from './tbsOperationalMetrics.js';
+import TBSOperationalKPICharts from './TBSOperationalKPICharts.jsx';
+import {operationalMetricSummary,operationalMetricFormat,operationalCharts} from './tbsOperationalMetrics.js';
 import {fiveLargestExpenses} from './tbsExecutiveExpenseFocus.js';
 import {buildPortalSnapshotRows,PORTAL_MONTHS} from './tbsClientPortal.js';
 import {BarChart as VerticalBarChart,Bar,XAxis,YAxis,CartesianGrid,ResponsiveContainer,Tooltip,ReferenceLine,Cell} from 'recharts';
@@ -52,7 +53,7 @@ function BarChart({title,items}){
 }
 export default function TBSExecutiveFinancialReport({clientId,clientIndustry='general',businessName,from,to,financials,prior,financialsForRange,isStaff=false,onClose,onOpenPeriod}){
  const [notes,setNotes]=useState(()=>blankNotes(clientIndustry));
- const {definitions:operationalDefinitions,values:operationalValues,loading:operationalLoading,error:operationalError} = useOperationalData(clientId);
+ const {definitions:operationalDefinitions,values:operationalValues,loading:operationalLoading,error:operationalError,reload:reloadOperational} = useOperationalData(clientId);
  const [monthToAdd,setMonthToAdd]=useState('');
  const [emailOpen,setEmailOpen]=useState(false);
  const [emailTo,setEmailTo]=useState('');
@@ -78,10 +79,12 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
  // Staff-only: store the last 12 monthly KPI snapshots (same P&L engine as this
  // report) so the client sees them in "Mi negocio" and they feed sector benchmarks.
  async function publishToPortal(){
-  if(!isStaff||publishingPortal)return;
+  if(!isStaff||publishingPortal||operationalLoading||operationalError)return;
   setPublishingPortal(true);setError('');setNotice('');
   try{
-   const rows=buildPortalSnapshotRows(clientId,to,financialsForRange,PORTAL_MONTHS);
+   const fresh=await reloadOperational();
+   if(!fresh.ok)throw new Error('No se pudieron verificar los indicadores operacionales: '+fresh.error);
+   const rows=buildPortalSnapshotRows(clientId,to,financialsForRange,PORTAL_MONTHS,fresh.definitions,fresh.values);
    if(!rows.length)throw new Error('Selecciona un período válido antes de publicar.');
    const {error:err}=await supabase.from('tbs_client_health_snapshots').upsert(rows,{onConflict:'client_id,period_start'});
    if(err)throw err;
@@ -122,8 +125,9 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
  try{monthlySales=monthlySalesSeries(from,to,financialsForRange);}catch(e){monthlySales={rows:[],totalSales:0,totalExpenses:0,totalNet:0,error:e.message||String(e)};}
  const topExpenses=fiveLargestExpenses(financials.expenseRows,financials.expenses);
  const operationalRows=useMemo(()=>
-  operationalMetricSummary(operationalDefinitions,operationalValues,from,to,financials?.revenue),
-  [operationalDefinitions,operationalValues,from,to,financials?.revenue]);
+  operationalMetricSummary(operationalDefinitions.filter(d=>d.client_id===clientId),operationalValues.filter(v=>v.client_id===clientId),from,to,financials?.revenue),
+  [operationalDefinitions,operationalValues,clientId,from,to,financials?.revenue]);
+ const operationalVisuals=useMemo(()=>operationalCharts(operationalDefinitions.filter(d=>d.client_id===clientId),operationalValues.filter(v=>v.client_id===clientId),to),[operationalDefinitions,operationalValues,clientId,to]);
  const exportError=operationalLoading&&notes.clientSections.includes('operational')?'Espera a que se carguen los indicadores operacionales.':
    operationalError&&notes.clientSections.includes('operational')?'Los indicadores operacionales no se pudieron cargar: '+operationalError:
    loading?'Espera a que cargue el reporte.':
@@ -142,7 +146,7 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
      monthlyExpenseTotal:monthlySales.totalExpenses,
      monthlyOtherIncomeTotal:monthlySales.totalOtherIncome,
      monthlyNetTotal:monthlySales.totalNet,
-     topExpenses,operationalRows};
+     topExpenses,operationalRows,operationalVisuals};
  }
 
 
@@ -373,7 +377,7 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
      <button style={button} disabled={exportingPdf||exportingWord||emailSending} onClick={downloadPdf}>{exportingPdf?'Generando PDF…':'Descargar PDF'}</button>
      <button style={{...button,background:'#507290'}} disabled={exportingWord||exportingPdf||emailSending} onClick={downloadWord}>{exportingWord?'Generando Word…':'Descargar Word'}</button>
      {isStaff&&<button style={{...button,background:'#0F6E56'}} disabled={emailSending||resolvingEmail||exportingPdf||exportingWord} onClick={prepareEmail}>{resolvingEmail?'Buscando correo del cliente…':'Enviar PDF por email'}</button>}
-     {isStaff&&<button style={{...button,background:'#7A4E9C'}} disabled={publishingPortal} title="Publica los últimos 12 meses hasta la fecha final de este reporte en el portal del cliente" onClick={publishToPortal}>{publishingPortal?'Publicando…':'Publicar en portal del cliente'}</button>}
+     {isStaff&&<button style={{...button,background:'#7A4E9C'}} disabled={publishingPortal||operationalLoading||!!operationalError} title="Publica los últimos 12 meses hasta la fecha final de este reporte en el portal del cliente" onClick={publishToPortal}>{publishingPortal?'Publicando…':'Publicar en portal del cliente'}</button>}
     </div>
    </div>
    {loading&&<p style={{fontSize:12,color:'#64748B'}}>Cargando notas de este período…</p>}
@@ -605,7 +609,9 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
    </div>
    {trend!==null&&<p style={{fontSize:12,color:'#64748B'}}>Variación de ventas frente al período seleccionado: <strong>{trend>0?'+':''}{trend.toFixed(1)}%</strong>. No es una comparación contra el mercado.</p>}
   </>)}
-  {operationalRows.length>0&&section('Productividad e indicadores operacionales',<>
+  {section('Operational KPIs · Productividad e indicadores operacionales',<>
+   {operationalLoading?<p style={{fontSize:13,color:'#64748B'}}>Cargando indicadores operacionales…</p>:operationalError?<p style={{fontSize:13,color:'#B91C1C'}}>{operationalError}</p>:<TBSOperationalKPICharts rows={operationalVisuals}/>}
+   {operationalRows.length>0&&<>
    <p style={{fontSize:12,color:'#64748B'}}>
     Información mensual registrada para este cliente. Las ventas por unidad solo se calculan cuando
     el período abarca meses completos y todos los meses tienen mediciones.
@@ -626,6 +632,7 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
     </tr>)}</tbody>
    </table>
 </div></div>
+  </>}
   </>)}
   {section('Resultados mensuales — gráfica de barras verticales y tabla',monthlySales.error?
     <p style={{color:'#B91C1C',fontSize:12}}>{monthlySales.error}</p>:

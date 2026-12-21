@@ -1,5 +1,6 @@
 import {jsPDF} from 'jspdf';
 import {assertNonblankPdfPages} from './tbsRegisterPdf.js';
+import {operationalCompact} from './tbsOperationalMetrics.js';
 import {includeExecutiveSection,simpleExecutiveSummary} from './tbsExecutiveSections.js';
 
 // One native, paginated PDF is used for both download and email. Never send
@@ -40,6 +41,35 @@ export function createExecutivePdf(payload){
    ensure(lead+2);font(size,bold,color);doc.text(line,left+indent,y);y+=lead;
   }
   y+=after;
+ }
+ function operationalBars(row){
+  // Keep the monthly graph and its descriptive reading on the same PDF page.
+  ensure(242);
+  text(row.name+' ('+row.unit+')',{size:10.5,bold:true,after:4});
+  const plotLeft=left+48,plotRight=right-8,top=y+12,base=y+122;
+  const values=row.series.filter(p=>p.value!==null).map(p=>p.value);
+  let lo=Math.min(0,...values),hi=Math.max(0,...values);
+  if(lo===hi)hi=lo+1;
+  const scale=v=>top+(hi-v)/(hi-lo)*(base-top);
+  const zero=scale(0),slot=(plotRight-plotLeft)/row.series.length;
+  for(let i=0;i<=4;i++){
+   const v=hi-(hi-lo)*i/4,gy=scale(v);
+   doc.setDrawColor(223,230,238);doc.line(plotLeft,gy,plotRight,gy);
+   font(7.5,false,grey);doc.text(operationalCompact(v,row.unit),plotLeft-5,gy+2,{align:'right'});
+  }
+  doc.setDrawColor(100,116,139);doc.line(plotLeft,zero,plotRight,zero);
+  row.series.forEach((p,i)=>{
+   const x=plotLeft+(i+.5)*slot,bw=Math.min(36,slot*.55);
+   if(p.value!==null){
+    const vy=scale(p.value);
+    doc.setFillColor(...(i===row.series.length-1?navy:[119,155,187]));
+    doc.rect(x-bw/2,Math.min(vy,zero),bw,Math.max(1,Math.abs(vy-zero)),'F');
+   }
+   font(8,false,grey);doc.text(p.label,x,base+14,{align:'center'});
+   font(8,true);doc.text(operationalCompact(p.value,row.unit),x,base+26,{align:'center'});
+  });
+  y=base+45;
+  text(row.analysis,{size:9,color:grey,after:12});
  }
  function heading(value){
   ensure(41);y+=5;font(12,true);doc.text(normalize(value),left,y);y+=7;
@@ -122,17 +152,21 @@ export function createExecutivePdf(payload){
  text(problems.length?'Datos preliminares: '+problems.join('; ')+'.':'No se identificaron alertas especificas en esta vista; esto no certifica una auditoria.',{
   size:9,color:problems.length?orange:grey,
  });
- if(include('operational')&&Array.isArray(payload.operationalRows)&&payload.operationalRows.length){
+ if(include('operational')&&((payload.operationalRows||[]).length||(payload.operationalVisuals||[]).length)){
   heading('Indicadores operacionales y productividad');
   text('Resultados mensuales aportados para este negocio. Las ventas por unidad requieren cobertura completa de meses y periodo.',{size:8.5,color:grey});
-  table(['Indicador','Resultado','Meses','Ventas por unidad'],payload.operationalRows.map(r=>[
+  if((payload.operationalRows||[]).length)table(['Indicador','Resultado','Meses','Ventas por unidad'],payload.operationalRows.map(r=>[
    r.name,
    r.result.toLocaleString('en-US',{maximumFractionDigits:2})+(r.unit==='%'?'%':' '+r.unit),
    r.periodCount+'/'+r.expectedMonths,
    r.revenuePerUnit===null?'N/D':money(r.revenuePerUnit),
   ]),[176,118,70,maxW-364]);
-  if(payload.operationalRows.some(r=>!r.coverageComplete))
+  if((payload.operationalRows||[]).some(r=>!r.coverageComplete))
    text('N/D: hay meses sin medicion o el intervalo contable incluye meses parciales.',{size:8,color:grey});
+  if((payload.operationalVisuals||[]).length){
+   text('Historial de seis meses calendario hasta el mes seleccionado. N/D = sin medición disponible. Azul oscuro = mes seleccionado.',{size:8.5,color:grey});
+   for(const row of payload.operationalVisuals)operationalBars(row);
+  }
  }
  if(include('indicators')){
   heading('Indicadores financieros seleccionados');

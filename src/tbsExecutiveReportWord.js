@@ -2,6 +2,7 @@
 // Loaded on demand so accounting pages do not download the Word library.
 import {metricDisplay,executivePdfFilename} from './tbsExecutiveReportPdf.js';
 import {includeExecutiveSection,simpleExecutiveSummary} from './tbsExecutiveSections.js';
+import {operationalMetricFormat} from './tbsOperationalMetrics.js';
 import {verticalReportChartPng} from './tbsExecutiveChartCanvas.js';
 const str=v=>String(v??'');
 export async function buildExecutiveWord(payload){
@@ -42,17 +43,27 @@ export async function buildExecutiveWord(payload){
  if(intro.uncategorizedCount>0)flags.push(intro.uncategorizedCount+' transacciones sin categorizar.');
  contents.push(p(flags.length?'Validaciones pendientes: '+flags.join(' '):
   'No se identificaron alertas especificas en esta vista. Esto no representa una auditoria.'));
- if(include('operational')&&Array.isArray(payload.operationalRows)&&payload.operationalRows.length){
+ if(include('operational')&&((payload.operationalRows||[]).length||(payload.operationalVisuals||[]).length)){
   contents.push(title('Indicadores operacionales y productividad'));
   contents.push(p('Valores mensuales aportados por la gerencia del negocio. Ventas por unidad requiere cobertura completa de meses.',{size:19}));
-  contents.push(table(['Indicador','Resultado','Meses','Ventas/unidad'],payload.operationalRows.map(r=>[
+  if((payload.operationalRows||[]).length)contents.push(table(['Indicador','Resultado','Meses','Ventas/unidad'],payload.operationalRows.map(r=>[
    r.name,
    Number(r.result).toLocaleString('en-US',{maximumFractionDigits:2})+(r.unit==='%'?'%':' '+r.unit),
    r.periodCount+'/'+r.expectedMonths,
    r.revenuePerUnit===null?'N/D':metricDisplay('revenue',r.revenuePerUnit),
   ])));
-  if(payload.operationalRows.some(r=>!r.coverageComplete))
+  if((payload.operationalRows||[]).some(r=>!r.coverageComplete))
    contents.push(p('N/D: faltan meses o el intervalo es parcial.',{size:19}));
+  if((payload.operationalVisuals||[]).length){
+   contents.push(p('Historial de seis meses calendario hasta el mes seleccionado. N/D = sin medición disponible. Azul oscuro = mes seleccionado.',{size:19}));
+   for(const row of payload.operationalVisuals){
+    contents.push(new Paragraph({children:[new TextRun({text:row.name+' ('+row.unit+')',bold:true,size:23,color:'17365D'})],keepNext:true,spacing:{before:200,after:60}}));
+    const png=verticalReportChartPng(row.series,{keys:['value'],labels:['Medición mensual'],colors:['#779BBB'],operationalUnit:row.unit});
+    if(png)contents.push(new Paragraph({children:[new ImageRun({data:png,type:'png',transformation:{width:485,height:208},altText:{title:row.name,description:'Gráfica mensual del indicador',name:'Operational KPI'}})],keepNext:true,spacing:{after:60}}));
+    else contents.push(table(row.series.map(v=>v.label),[row.series.map(v=>operationalMetricFormat(v.value,row.unit))]));
+    contents.push(p(row.analysis,{size:21}));
+   }
+  }
  }
  if(include('indicators')){
   contents.push(title('Indicadores financieros seleccionados'));

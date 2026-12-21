@@ -2,6 +2,7 @@
 // Snapshots reuse executiveMetrics(), so the portal shows the same numbers as the
 // Executive Financial Report. Benchmarks come only from the tbs_portal_benchmarks
 // RPC, which returns aggregates (never another client's values) for groups of 5+.
+import {operationalMonthEntries} from './tbsOperationalMetrics.js';
 import {executiveMetrics} from './tbsExecutiveReportRules.js';
 
 export const PORTAL_MONTHS=12;
@@ -73,7 +74,7 @@ export function portalMetrics(financials={}){
 
 // Rows for tbs_client_health_snapshots. Months with no recorded P&L activity are
 // stored as incomplete, so benchmarks and the portal skip them.
-export function buildPortalSnapshotRows(clientId,endDate,financialsForRange,count=PORTAL_MONTHS){
+export function buildPortalSnapshotRows(clientId,endDate,financialsForRange,count=PORTAL_MONTHS,definitions=[],values=[]){
  if(!clientId||typeof financialsForRange!=='function')return [];
  return portalMonthWindows(endDate,count).map(w=>{
   const f=financialsForRange(w.from,w.to)||{};
@@ -81,7 +82,7 @@ export function buildPortalSnapshotRows(clientId,endDate,financialsForRange,coun
    client_id:clientId,
    period_start:w.periodStart,
    data_complete:Boolean(f.periodRecords),
-   metrics:portalMetrics(f),
+   metrics:{...portalMetrics(f),operational:operationalMonthEntries(definitions,values,w.periodStart,clientId)},
    calculated_at:new Date().toISOString(),
   };
  });

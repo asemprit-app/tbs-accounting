@@ -1,6 +1,8 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
 import {BarChart,Bar,XAxis,YAxis,CartesianGrid,Tooltip,Legend,ResponsiveContainer,ReferenceLine} from 'recharts';
+import TBSOperationalKPICharts from './TBSOperationalKPICharts.jsx';
+import {portalOperationalCharts} from './tbsOperationalMetrics.js';
 import {approvedPortalRows} from './tbsClientAccess.js';
 import {BENCHMARK_METRICS,BENCHMARK_SECTORS,SUMMARY_METRICS,PORTAL_MONTHS,benchmarkLight,benchmarkSentence,latestCompleteSnapshot} from './tbsClientPortal.js';
 
@@ -96,6 +98,8 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
   return complete.slice(Math.max(0,end-PORTAL_MONTHS),end).map(r=>({label:monthLabel(r.period_start),Ventas:Number(r.metrics?.revenue)||0,'Ganancia neta':Number(r.metrics?.net_income)||0}));
  },[complete,currentIndex]);
 
+ const operationalCharts=useMemo(()=>portalOperationalCharts(complete,period),[complete,period]);
+
  if(loading)return <div style={{fontSize:14,color:'#6B7280'}}>Cargando tu resumen…</div>;
  if(error)return <div role="alert" style={{background:'#FCEBEB',color:'#791F1F',padding:12,borderRadius:8,fontSize:14}}>No se pudo cargar el portal: {error}</div>;
 
@@ -150,6 +154,11 @@ export default function TBSClientPortal({clientId,businessName,isStaff=false}){
       </BarChart>
      </ResponsiveContainer>
     </div>
+   </div>
+
+   <div style={panel}>
+    <strong style={{color:'#17365D'}}>Operational KPIs · Productividad del negocio</strong>
+    <TBSOperationalKPICharts rows={operationalCharts}/>
    </div>
 
    <div style={panel}>
