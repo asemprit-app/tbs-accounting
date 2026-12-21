@@ -68,7 +68,7 @@ test('Portal-only clients see Mi negocio and default Client Requests',()=>{
  assert.equal(isPortalOnlyProfile({role:'staff',access_level:'portal'}),false);
  assert.deepEqual(portalOnlyNavItems([{id:'payroll'},{id:'client-portal'},{id:'services'},{id:'client-requests'}]).map(i=>i.id),['client-portal','client-requests']);
  assert.equal(normalizeClientAccessLevel('admin'),'admin');
- assert.equal(normalizeClientAccessLevel(undefined),'portal');
+ assert.equal(normalizeClientAccessLevel(undefined),'requests');
 });
 
 test('Months before September 2026 count as approved without a close record',()=>{

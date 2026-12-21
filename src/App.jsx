@@ -29,7 +29,7 @@ import {previousComparablePeriod} from './tbsExecutiveReportRules.js';
 import TBSMonthlyCloseOverview from './TBSMonthlyCloseOverview.jsx';
 import TBSClientRequests from './TBSClientRequests';
 import TBSClientPortal from './TBSClientPortal.jsx';
-import { CLIENT_ACCESS_PORTAL, CLIENT_ACCESS_OPERATIONS, CLIENT_ACCESS_INVOICING, CLIENT_ACCESS_LOYALTY, CLIENT_ACCESS_OPTIONS, normalizeClientAccessLevel, clientAccessTabs, clientAccessNavItems, canManageClientAccess } from './tbsClientAccess.js';
+import { CLIENT_ACCESS_REQUESTS, CLIENT_ACCESS_PORTAL, CLIENT_ACCESS_OPERATIONS, CLIENT_ACCESS_INVOICING, CLIENT_ACCESS_LOYALTY, CLIENT_ACCESS_OPTIONS, normalizeClientAccessLevel, clientAccessTabs, clientAccessNavItems, canManageClientAccess, clientAccessModules, hasClientAccessModule, clientAccessDescription } from './tbsClientAccess.js';
 import {canOpenStaffWorkspaceTab,staffAccessNavItems,groupWorkspaceNav} from './tbsWorkspaceNavigation.js';
 import TBSCheckTemplatesAdmin from './TBSCheckTemplatesAdmin';
 import TBSStaffInvite from './TBSStaffInvite.jsx';
@@ -1004,21 +1004,25 @@ export default function App() {
   );
 }
 
-function Workspace({ clientId, isStaff, isSupervisor, isCfo=false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false }) {
+function Workspace({ clientId, isStaff, isSupervisor, isCfo=false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, clientAccessLevel = CLIENT_ACCESS_REQUESTS, canGrantClientAccess = false }) {
   const portalLimited = accessRole !== 'staff';
   const allowedTabs=clientAccessTabs(clientAccessLevel);
-  const canPayroll=isStaff||clientAccessLevel===CLIENT_ACCESS_OPERATIONS;
-  const canInvoicing=isStaff||clientAccessLevel===CLIENT_ACCESS_INVOICING;
-  const canLoyalty=isStaff?isCfo:clientAccessLevel===CLIENT_ACCESS_LOYALTY;
-  const canPortal=!isStaff||isCfo;
-  const portalOnly=portalLimited&&clientAccessLevel===CLIENT_ACCESS_PORTAL;
+  const canPayroll=isStaff||hasClientAccessModule(clientAccessLevel,CLIENT_ACCESS_OPERATIONS);
+  const canInvoicing=isStaff||hasClientAccessModule(clientAccessLevel,CLIENT_ACCESS_INVOICING);
+  const canLoyalty=isStaff?isCfo:hasClientAccessModule(clientAccessLevel,CLIENT_ACCESS_LOYALTY);
+  const canPortal=isStaff?isCfo:hasClientAccessModule(clientAccessLevel,CLIENT_ACCESS_PORTAL);
+  const requestsOnly=portalLimited&&clientAccessLevel===CLIENT_ACCESS_REQUESTS;
+  const defaultClientTab=canPortal?'client-portal':'client-requests';
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
   const clientWriteFailed=useRef(false);
   function reportClientWriteError(error){if(clientWriteFailed.current)return;clientWriteFailed.current=true;window.alert('No se pudo guardar el cambio: '+(error?.message||String(error))+'. Se recargarán los datos guardados.');window.location.reload();}
   const [kpiGuard,setKpiGuard]=useState({saving:false,dirty:false});
   const [tab, setTab] = useState(()=>{
-    if(portalLimited)return 'client-portal';
+    // Email link is a navigation hint only, never an authentication token.
+    // The normal workspace session and module/RLS checks still apply.
+    if(new URLSearchParams(window.location.search).has('requests'))return 'client-requests';
+    if(portalLimited)return defaultClientTab;
     const requested=window.sessionStorage.getItem('tbs_open_tab_once');
     if(requested==='monthly-close'){
       window.sessionStorage.removeItem('tbs_open_tab_once');
@@ -1033,7 +1037,7 @@ function Workspace({ clientId, isStaff, isSupervisor, isCfo=false, clients, sele
   }
   function canOpenTab(next){return portalLimited?allowedTabs.includes(next):canOpenStaffWorkspaceTab(next,{isCfo,isSupervisor});}
   function navigateTab(next){if(!canOpenTab(next))return;if(next===tab||canLeaveKpi())setTab(next);}
-  useEffect(()=>{if(!canOpenTab(tab))setTab(portalLimited?'client-portal':'dashboard');},[tab,portalLimited,isCfo,isSupervisor,clientAccessLevel]);
+  useEffect(()=>{if(!canOpenTab(tab))setTab(portalLimited?defaultClientTab:'dashboard');},[tab,portalLimited,isCfo,isSupervisor,clientAccessLevel]);
   function switchClientGuarded(id){if(id===selectedClientId||canLeaveKpi())onSwitchClient(id);}
   function logoutGuarded(){if(canLeaveKpi())onLogout();}
   const [transactions, setTransactionsRaw] = useState([]);
@@ -1104,84 +1108,29 @@ async function fetchAllRows(table, clientId, orderCol) {
         setLoaded(true);
         return;
       }
-      if (portalLimited&&canPayroll) {
-        const portalResults = await Promise.all([
-          supabase.from('clients').select('name, sending_email, logo_data_uri, reply_to_email, invoice_language, business_phone, invoice_prefix, invoice_number_padding').eq('id', clientId).single(),
-          supabase.from('employees').select('*').eq('client_id', clientId).order('name'),
-          supabase.from('payroll_runs').select('*').eq('client_id', clientId).order('period_end'),
-          fetchAllRows('payroll_lines', clientId),
-          supabase.from('services').select('*').eq('client_id', clientId).order('service_date'),
-          fetchAllRows('leave_entries', clientId, 'entry_date'),
-          fetchAllRows('leave_accrual_rules', clientId, 'effective_from'),
-        ]);
-        const [cl, emp, pr, pl, svc, leave, leaveRuleRows] = portalResults;
-        const firstErr = [cl, emp, pr, pl, svc, leave, leaveRuleRows].find(x => x.error);
-        if (firstErr) {
-          setLoadError(firstErr.error.message);
-        } else {
-          setBusinessName(cl?.data?.name || 'Business');
-          setSendingEmail(cl?.data?.sending_email || '');
-          setLogoDataUri(cl?.data?.logo_data_uri || '');
-          setReplyToEmail(cl?.data?.reply_to_email || '');
-          setInvoiceLanguage(cl?.data?.invoice_language || 'en');
-          setBusinessPhone(cl?.data?.business_phone || '');
-          setInvoicePrefix(cl?.data?.invoice_prefix || 'TBS');
-          setInvoiceNumberPadding(cl?.data?.invoice_number_padding || 4);
-          setEmployeesRaw((emp.data || []).map(row => ({ ...row, rate: Number(row.rate), payType: row.pay_type, active: row.active !== false, prTaxPct: Number(row.pr_tax_pct) || 0, sinotPct: Number(row.sinot_pct) || 0 })));
-          setPayrollRunsRaw((pr.data || []).map(row => ({ ...row, periodStart: row.period_start, periodEnd: row.period_end, payDate: row.pay_date, postedJeId: row.posted_je_id || null })));
-          setPayrollLinesRaw((pl.data || []).map(row => ({
-            ...row, payrollRunId: row.payroll_run_id, employeeId: row.employee_id,
-            hours: row.hours === null ? '' : Number(row.hours), extraGross: Number(row.extra_gross) || 0,
-            gross: Number(row.gross), federalIncomeTax: Number(row.federal_income_tax) || 0,
-            prIncomeTax: Number(row.pr_income_tax) || 0, socialSecurity: Number(row.social_security) || 0,
-            medicare: Number(row.medicare) || 0, sinot: Number(row.sinot) || 0,
-            otherDeductions: Number(row.other_deductions) || 0, otherDeductionsDesc: row.other_deductions_desc || '',
-            reimbursement: Number(row.reimbursement) || 0,
-            regularHours: Number(row.regular_hours) || 0, vacationHours: Number(row.vacation_hours) || 0,
-            sickHours: Number(row.sick_hours) || 0, overtimeHours: Number(row.overtime_hours) || 0,
-            doubleOvertimeHours: Number(row.double_overtime_hours) || 0, holidayHours: Number(row.holiday_hours) || 0,
-            tips: Number(row.tips) || 0,
-          })));
-          setServicesRaw((svc.data || []).map(row => ({
-            ...row, employeeName: row.employee_name, date: row.service_date, email: row.email || '',
-            resourceType: row.resource_type || ((emp.data || []).some(e => (e.name || '').trim().toLowerCase() === (row.employee_name || '').trim().toLowerCase()) ? 'employee' : 'service_provider'),
-            ivuPct: Number(row.ivu_pct) || 0,
-            ivuAmountOverride: row.ivu_amount_override === null || row.ivu_amount_override === undefined ? '' : Number(row.ivu_amount_override),
-            invoiceNumber: row.invoice_number || '',
-            sourceInvoiceId: row.source_invoice_id || '',
-            sourceClientId: row.source_client_id || '',
-            sourceInvoiceTotal: Number(row.source_invoice_total) || 0,
-            hours: Number(row.hours) || 0, payRate: Number(row.pay_rate) || 0,
-            tipsRaw: Number(row.tips_raw) || 0, tipsRetentionPct: Number(row.tips_retention_pct) || 0,
-            grossOverride: row.gross_override === null || row.gross_override === undefined ? '' : Number(row.gross_override),
-            retentionAmount: Number(row.retention_amount) || 0, reimbursement: Number(row.reimbursement) || 0,
-            status: row.status || 'DRAFT', postedJeId: row.posted_je_id || null,
-          })));
-          setLeaveEntriesRaw((leave.data || []).map(row => ({ ...row, employeeId: row.employee_id, date: row.entry_date, leaveType: row.leave_type, action: row.action, hours: Number(row.hours) || 0, note: row.note || '' })));
-          setLeaveRulesRaw((leaveRuleRows.data || []).map(row => ({ ...row, employeeId: row.employee_id, effectiveFrom: row.effective_from, workedHoursBase: Number(row.worked_hours_base) || 0, vacationHoursEarned: Number(row.vacation_hours_earned) || 0, sickHoursEarned: Number(row.sick_hours_earned) || 0 })));
-        }
-        setLoaded(true);
-        return;
-      }
-
-      const staffOnlyRows=fetcher=>isStaff?fetcher():Promise.resolve({data:[],error:null});
+      const emptyRows=()=>Promise.resolve({data:[],error:null});
+      const staffOnlyRows=fetcher=>isStaff?fetcher():emptyRows();
+      const payrollRows=fetcher=>canPayroll?fetcher():emptyRows();
+      const invoicingRows=fetcher=>canInvoicing?fetcher():emptyRows();
+      // Combined-access clients load both selected modules without requesting
+      // data belonging to unchecked modules or staff-only accounting.
       const results = await Promise.all([
         staffOnlyRows(()=>fetchAllRows('transactions', clientId, 'date')),
-        fetchAllRows('invoices', clientId, 'date'),
-        supabase.from('customers').select('*').eq('client_id', clientId),
+        invoicingRows(()=>fetchAllRows('invoices', clientId, 'date')),
+        invoicingRows(()=>supabase.from('customers').select('*').eq('client_id', clientId)),
         staffOnlyRows(()=>supabase.from('accounts').select('*').eq('client_id', clientId).order('code')),
         staffOnlyRows(()=>supabase.from('rules').select('*').eq('client_id', clientId)),
         staffOnlyRows(()=>fetchAllRows('journal_entries', clientId, 'date')),
         staffOnlyRows(()=>supabase.from('reconciliations').select('*').eq('client_id', clientId).order('period_end')),
         staffOnlyRows(()=>supabase.from('dismissed_suggestions').select('*').eq('client_id', clientId)),
         supabase.from('clients').select('name, sending_email, logo_data_uri, reply_to_email, invoice_language, business_phone, invoice_prefix, invoice_number_padding').eq('id', clientId).single(),
-        staffOnlyRows(()=>supabase.from('employees').select('*').eq('client_id', clientId).order('name')),
-        staffOnlyRows(()=>supabase.from('payroll_runs').select('*').eq('client_id', clientId).order('period_end')),
-        staffOnlyRows(()=>fetchAllRows('payroll_lines', clientId)),
-        supabase.from('products').select('*').eq('client_id', clientId).order('name'),
-        staffOnlyRows(()=>supabase.from('services').select('*').eq('client_id', clientId).order('service_date')),
-        staffOnlyRows(()=>fetchAllRows('leave_entries', clientId, 'entry_date')),
-        staffOnlyRows(()=>fetchAllRows('leave_accrual_rules', clientId, 'effective_from')),
+        payrollRows(()=>supabase.from('employees').select('*').eq('client_id', clientId).order('name')),
+        payrollRows(()=>supabase.from('payroll_runs').select('*').eq('client_id', clientId).order('period_end')),
+        payrollRows(()=>fetchAllRows('payroll_lines', clientId)),
+        invoicingRows(()=>supabase.from('products').select('*').eq('client_id', clientId).order('name')),
+        payrollRows(()=>supabase.from('services').select('*').eq('client_id', clientId).order('service_date')),
+        payrollRows(()=>fetchAllRows('leave_entries', clientId, 'entry_date')),
+        payrollRows(()=>fetchAllRows('leave_accrual_rules', clientId, 'effective_from')),
       ]);
       const [t, i, c, a, r, j, rec, ds, cl, emp, pr, pl, prod, svc, leave, leaveRuleRows] = results;
       const firstErr = [t, i, c, a, r, j, rec, ds, cl, emp, pr, pl, prod, svc, leave, leaveRuleRows].find(x => x.error);
@@ -1660,9 +1609,9 @@ async function fetchAllRows(table, clientId, orderCol) {
       <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} isCfo={isCfo} portalLimited={portalLimited} clientAccessLevel={clientAccessLevel} canGrantClientAccess={canGrantClientAccess} clients={clients}
         selectedClientId={selectedClientId} onSwitchClient={switchClientGuarded} onAddClient={onAddClient} onEditClient={onEditClient} onDeleteClient={onDeleteClient} addClientBusy={addClientBusy} onLogout={logoutGuarded} userEmail={userEmail} businessName={businessName} />
       <div style={{ flex: 1, padding: '24px 28px', overflow: 'auto' }}>
-        {portalLimited && !portalOnly && (
+        {portalLimited && !requestsOnly && (
           <div style={{ background: '#EAF3DE', color: '#27500A', padding: '9px 12px', borderRadius: 8, marginBottom: 14, fontSize: 13 }}>
-            Client access: {CLIENT_ACCESS_OPTIONS.find(o=>o.value===clientAccessLevel)?.description}
+            Client access: {clientAccessDescription(clientAccessLevel)}
           </div>
         )}
         {loadError && (
@@ -1773,7 +1722,7 @@ async function fetchAllRows(table, clientId, orderCol) {
   );
 }
 
-function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false, portalLimited, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
+function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false, portalLimited, clientAccessLevel = CLIENT_ACCESS_REQUESTS, canGrantClientAccess = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState('');
   const [editingClient, setEditingClient] = useState(false);
@@ -1788,7 +1737,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false,
   const [accessPassword, setAccessPassword] = useState('');
   const [accessBusy, setAccessBusy] = useState(false);
   const [accessMsg, setAccessMsg] = useState('');
-  const [accessLevel, setAccessLevel] = useState(CLIENT_ACCESS_PORTAL);
+  const [accessModules, setAccessModules] = useState([]);
 
   const [accessUsers,setAccessUsers]=useState([]);
   const [accessUserId,setAccessUserId]=useState('');
@@ -1813,7 +1762,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false,
   function selectAccessUser(value){
     setAccessUserId(value);setAccessPassword('');setAccessMsg('');
     const u=accessUsers.find(x=>x.id===value);
-    setAccessEmail(u?.email||'');setAccessLevel(normalizeClientAccessLevel(u?.accessLevel));
+    setAccessEmail(u?.email||'');setAccessModules(clientAccessModules(u?.accessLevel));
   }
   async function createClientAccess(){
     if(!canGrantClientAccess)return;
@@ -1822,8 +1771,8 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false,
     if(accessPassword&&accessPassword.length<8){setAccessMsg('Password must contain at least 8 characters.');return;}
     setAccessBusy(true);setAccessMsg('');
     try{
-      const payload=await accessRequest({action:'save',email:accessEmail.trim(),password:accessPassword,accessLevel});
-      setAccessUserId(payload.userId);setAccessPassword('');
+      const payload=await accessRequest({action:'save',email:accessEmail.trim(),password:accessPassword,accessModules});
+      setAccessUserId(payload.userId);setAccessPassword('');setAccessModules(clientAccessModules(payload.accessLevel));
       setAccessMsg(payload.mode==='updated'?'Client access updated successfully.':'Client access created successfully.');
       await loadAccessUsers();
     }catch(e){setAccessMsg(e.message||String(e));}
@@ -1894,7 +1843,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false,
       { id: 'check-templates', label: 'Check Templates', icon: Printer }
     ] : []),
     { id: 'client-requests', label: 'Client Requests', icon: FileText },
-    { id: 'client-portal', label: isStaff ? 'Portal del cliente' : 'Mi negocio', icon: LayoutDashboard },
+    { id: 'client-portal', label: isStaff ? 'Client Portal' : 'Mi negocio', icon: LayoutDashboard },
   ];
   const items = portalLimited ? clientAccessNavItems(allItems,clientAccessLevel) : staffAccessNavItems(allItems,{isCfo,isSupervisor});
   const navGroups=groupWorkspaceNav(items,{isStaff});
@@ -1936,14 +1885,22 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false,
               </select></label>
               <input type="email" aria-label="Client email" placeholder="Client email" value={accessEmail} readOnly={!!accessUserId} onChange={e => setAccessEmail(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
               <input type="password" aria-label="Password" placeholder={accessUserId?'New password (optional)':'Temporary password (8+ chars)'} value={accessPassword} onChange={e => setAccessPassword(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
-              <label style={{fontSize:11}}>Tipo de acceso<select aria-label="Client access type" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} style={{width:'100%',fontSize:12,borderRadius:5,border:'none',padding:'6px 7px',marginTop:4}}>
-                {CLIENT_ACCESS_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
-              </select></label>
+              <fieldset style={{border:0,padding:0,margin:'4px 0',minWidth:0}}>
+                <legend style={{fontSize:11,fontWeight:700,marginBottom:6}}>Client access modules</legend>
+                <label style={{fontSize:11,display:'flex',alignItems:'flex-start',gap:6,lineHeight:1.4,padding:'5px 0'}}>
+                  <input type="checkbox" checked disabled aria-label="Client Requests, always included" style={{margin:'2px 0 0',accentColor:'#0F6E56'}}/>
+                  <span><strong>Client Requests</strong><div style={{fontSize:10,color:'#D0E1F0'}}>Always included</div></span>
+                </label>
+                {CLIENT_ACCESS_OPTIONS.map(o=><label key={o.value} style={{fontSize:11,display:'flex',gap:6,alignItems:'flex-start',lineHeight:1.4,padding:'5px 0',cursor:'pointer'}}>
+                  <input type="checkbox" checked={accessModules.includes(o.value)} disabled={accessBusy||accessListBusy} onChange={ev=>{const checked=ev.target.checked;setAccessModules(prev=>checked?[...new Set([...prev,o.value])]:prev.filter(v=>v!==o.value));}} style={{margin:'2px 0 0',accentColor:'#0F6E56'}}/>
+                  <span>{o.label}</span>
+                </label>)}
+              </fieldset>
               <button onClick={createClientAccess} disabled={accessBusy||accessListBusy} style={{ background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 5, padding: '6px 8px', cursor: accessBusy ? 'default' : 'pointer', fontSize: 11 }}>
                 {accessBusy ? 'Saving…' : accessUserId?'Save Access':'Create Access'}
               </button>
               {accessMsg && <div style={{ fontSize: 10.5, lineHeight: 1.3, color: accessMsg.toLowerCase().includes('success') ? '#DFF7E8' : '#FFE3E3' }}>{accessMsg}</div>}
-              <div style={{ fontSize: 10, opacity: 0.78 }}>{CLIENT_ACCESS_OPTIONS.find(o=>o.value===accessLevel)?.description}</div>
+              <div style={{ fontSize: 10, opacity: 0.78 }}>{accessModules.length?accessModules.length+' additional module(s) selected.':'Client Requests only.'}</div>
             </div>
           )}
 

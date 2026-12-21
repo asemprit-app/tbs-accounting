@@ -37,19 +37,36 @@ async function resolveRequestContact(admin,clientId){
  if(distinct.length===1)return {email:distinct[0],status:'found',source:'Verified client account'};
  return {email:'',status:distinct.length?'ambiguous':'missing'};
 }
+// Same first-party host, with a short navigation-only hint. Never embed the
+// request ID, client ID, access token, email, password or third-party redirect.
+export const CLIENT_REQUEST_PORTAL_URL='https://tbs-accounting.vercel.app/?requests';
+const htmlEscape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const visibleText=value=>htmlEscape(value).replace(/\r?\n/g,'<br>');
 export function clientRequestEmail(request){
  const title=String(request.title||'Información solicitada').trim();
  const details=String(request.details||'').trim();
  const dueDate=String(request.due_date||'');
  const due=/^\d{4}-\d{2}-\d{2}$/.test(dueDate)?dueDate.split('-').reverse().join('/'):'Sin fecha específica';
+ const replyInstructions='Puede responder directamente a este correo para coordinar la entrega de la información. No necesita tener acceso a TBS Engine.';
+ const safeInstructions='Por seguridad, no envíe contraseñas ni datos sensibles sin acordar un medio seguro.';
  return {
   subject:'TBS | Solicitud de información',
-  text:['Estimado/a cliente:', 'Twelve Business Strategies LLC solicita la siguiente información:', 
+  text:['Estimado/a cliente:', 'Twelve Business Strategies LLC solicita la siguiente información:',
    'Solicitud: '+title, ...(details?['Instrucciones: '+details]:[]), 'Fecha límite: '+due,
-   'Puede responder directamente a este correo para coordinar la entrega de la información. No necesita tener acceso a TBS Engine.',
-   'Si ya tiene un usuario autorizado en TBS Engine, también puede responder y cargar documentos de forma privada en Client Requests: https://tbs-accounting.vercel.app/',
-   'Por seguridad, no envíe contraseñas ni datos sensibles sin acordar un medio seguro.',
-   'Gracias por su colaboración.\nTwelve Business Strategies LLC\nadmin@twelvestrategies.com'].join('\n\n')
+   replyInstructions,
+   'Si ya tiene un usuario autorizado en TBS Engine, también puede responder y cargar documentos de forma privada en Client Requests: '+CLIENT_REQUEST_PORTAL_URL,
+   safeInstructions,
+   'Gracias por su colaboración.\nTwelve Business Strategies LLC\nadmin@twelvestrategies.com'].join('\n\n'),
+  html:'<!doctype html><html lang="es"><body style="font-family:Arial,sans-serif;color:#243247;font-size:15px;line-height:1.6">'+
+   '<p>Estimado/a cliente:</p><p>Twelve Business Strategies LLC solicita la siguiente información:</p>'+
+   '<p><strong>Solicitud:</strong> '+visibleText(title)+'</p>'+
+   (details?'<p><strong>Instrucciones:</strong> '+visibleText(details)+'</p>':'')+
+   '<p><strong>Fecha límite:</strong> '+htmlEscape(due)+'</p>'+
+   '<p>'+replyInstructions+'</p>'+
+   '<p>Si ya tiene un usuario autorizado en TBS Engine, también puede responder y cargar documentos de forma privada en Client Requests: '+
+   '<a href="'+CLIENT_REQUEST_PORTAL_URL+'" style="color:#17365D;font-weight:600;text-decoration:underline">Ver solicitud en TBS</a>.</p>'+
+   '<p style="font-size:13px;color:#52647B">'+safeInstructions+'</p>'+
+   '<p>Gracias por su colaboración.<br><strong>Twelve Business Strategies LLC</strong><br>admin@twelvestrategies.com</p></body></html>'
  };
 }
 

@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { canManageClientAccess, CLIENT_ACCESS_LEVELS, CLIENT_ACCESS_PORTAL, normalizeClientAccessLevel } from '../src/tbsClientAccess.js';
+import { canManageClientAccess, CLIENT_ACCESS_COMBINATIONS, CLIENT_ACCESS_REQUESTS, normalizeClientAccessLevel, encodeClientAccessModules, clientAccessModules } from '../src/tbsClientAccess.js';
 import { canSeeTbsClient } from '../src/tbsPrivateClientAccess.js';
 
 function json(res, status, body) {
@@ -117,7 +117,7 @@ export default async function handler(req, res) {
       for(const p of profiles||[]){
         const u=await admin.auth.admin.getUserById(p.id);
         if(u.error)return json(res,503,{error:'Could not verify an existing client user.',stage});
-        if(u.data?.user?.email)users.push({id:p.id,email:u.data.user.email,accessLevel:normalizeClientAccessLevel(p.access_level)});
+        if(u.data?.user?.email)users.push({id:p.id,email:u.data.user.email,accessLevel:normalizeClientAccessLevel(p.access_level),accessModules:clientAccessModules(p.access_level)});
       }
       users.sort((a,b)=>a.email.localeCompare(b.email));
       return json(res,200,{ok:true,users});
@@ -125,9 +125,9 @@ export default async function handler(req, res) {
     if(body.action&&body.action!=='save')return json(res,400,{error:'Invalid action.',stage});
     const normalizedEmail=String(body.email||'').trim().toLowerCase();
     const password=String(body.password||'');
-    const accessLevel=body.accessLevel??CLIENT_ACCESS_PORTAL;
+    const accessLevel=Object.prototype.hasOwnProperty.call(body,'accessModules')?encodeClientAccessModules(body.accessModules):(body.accessLevel??CLIENT_ACCESS_REQUESTS);
     if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))return json(res,400,{error:'Enter a valid client email.',stage});
-    if(!CLIENT_ACCESS_LEVELS.includes(accessLevel))return json(res,400,{error:'Select a valid access type.',stage});
+    if(!CLIENT_ACCESS_COMBINATIONS.includes(accessLevel))return json(res,400,{error:'Select valid client access modules.',stage});
     if(password&&password.length<8)return json(res,400,{error:'Password must contain at least 8 characters.',stage});
     stage='find-auth-user';
     let targetUser=null;
@@ -171,6 +171,6 @@ export default async function handler(req, res) {
       const {error}=await admin.auth.admin.updateUserById(targetUser.id,{password,email_confirm:true});
       if(error)return json(res,400,{error:'Access was saved, but the password could not be updated: '+error.message,stage});
     }
-    return json(res,200,{ok:true,mode:newlyCreated?'created':'updated',userId:targetUser.id,email:normalizedEmail,clientId,clientName:targetClient.name,accessLevel});
+    return json(res,200,{ok:true,mode:newlyCreated?'created':'updated',userId:targetUser.id,email:normalizedEmail,clientId,clientName:targetClient.name,accessLevel,accessModules:clientAccessModules(accessLevel)});
   }catch(err){return json(res,500,{error:'Client access error at '+stage+': '+safeErrorMessage(err),stage});}
 }

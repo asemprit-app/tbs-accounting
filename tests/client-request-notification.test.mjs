@@ -81,3 +81,12 @@ test('request email clearly explains no due date, no portal obligation, and secu
  assert.match(email.text,/No necesita tener acceso/);
  assert.match(email.text,/medio seguro/);
 });
+
+test('email displays only the short first-party link and safely escapes request text',()=>{
+ const email=clientRequestEmail({title:'<img src=x onerror=alert(1)>',details:'Please send A & B\n<script>bad()</script>',id:'private-request-id',client_id:'private-client-id'});
+ assert.match(email.html,/href="https:\/\/tbs-accounting\.vercel\.app\/\?requests"[^>]*>Ver solicitud en TBS<\/a>/);
+ assert.match(email.html,/&lt;img src=x onerror=alert\(1\)&gt;/);
+ assert.match(email.html,/A &amp; B<br>&lt;script&gt;bad\(\)&lt;\/script&gt;/);
+ assert.doesNotMatch(email.html,/<script>|private-request-id|private-client-id|access_token/);
+ assert.match(email.text,/https:\/\/tbs-accounting\.vercel\.app\/\?requests/);
+});

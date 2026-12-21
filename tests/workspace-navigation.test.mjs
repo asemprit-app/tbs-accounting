@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {CFO_ONLY_WORKSPACE_TABS,STAFF_NAV_GROUPS,CLIENT_NAV_GROUPS,canOpenStaffWorkspaceTab,staffAccessNavItems,groupWorkspaceNav} from '../src/tbsWorkspaceNavigation.js';
-import {clientAccessNavItems,CLIENT_ACCESS_LEVELS} from '../src/tbsClientAccess.js';
+import {clientAccessNavItems,CLIENT_ACCESS_COMBINATIONS,hasClientAccessModule} from '../src/tbsClientAccess.js';
 
 const ids=STAFF_NAV_GROUPS.flatMap(g=>g.ids);
 const items=[...ids].reverse().map(id=>({id,label:id}));
@@ -22,12 +22,12 @@ test('ordinary staff and other supervisors cannot open the three CFO-only screen
  assert.ok(staff.every(group=>group.label!=='CFO administration'));
  for(const id of ['client-requests','transactions','payroll','services','monthly-close','tbs-review','operational-kpis','reports'])assert.ok(staff.some(g=>g.items.some(i=>i.id===id)));
 });
-test('all authorized client access levels retain Mi negocio and Client Requests, and loyalty clients retain TBLP',()=>{
- for(const level of CLIENT_ACCESS_LEVELS){
+test('all combinations retain Client Requests; Client Portal and TBLP require explicit grants',()=>{
+ for(const level of CLIENT_ACCESS_COMBINATIONS){
   const filtered=clientAccessNavItems(items,level);
   const ordered=groupWorkspaceNav(filtered).flatMap(g=>g.items.map(i=>i.id));
-  assert.deepEqual(ordered.slice(0,2),['client-portal','client-requests']);
-  assert.equal(ordered.includes('loyalty'),level==='loyalty');
+  assert.deepEqual(ordered.slice(0,hasClientAccessModule(level,'portal')?2:1),hasClientAccessModule(level,'portal')?['client-portal','client-requests']:['client-requests']);
+  assert.equal(ordered.includes('loyalty'),hasClientAccessModule(level,'loyalty'));
   assert.equal(ordered.includes('check-templates'),false);
   assert.deepEqual(new Set(ordered),new Set(filtered.map(i=>i.id)));
  }
@@ -40,7 +40,7 @@ test('navigation and screen guards use verified CFO profile, not only hidden men
  assert.match(app,/staffAccessNavItems\(allItems,\{isCfo,isSupervisor\}\)/);
  assert.match(app,/if\(!canOpenTab\(next\)\)return/);
  assert.match(app,/canPortal && tab === 'client-portal'/);
- assert.match(app,/const canLoyalty=isStaff\?isCfo:clientAccessLevel===CLIENT_ACCESS_LOYALTY/);
+ assert.match(app,/const canLoyalty=isStaff\?isCfo:hasClientAccessModule\(clientAccessLevel,CLIENT_ACCESS_LOYALTY\)/);
  assert.match(app,/isCfo && tab === 'check-templates'/);
  assert.match(app,/groupWorkspaceNav\(items,\{isStaff\}\)/);
  assert.match(templates,/rpc\('tbs_cfo_check_templates'\)/);
