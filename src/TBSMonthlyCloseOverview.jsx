@@ -1,5 +1,6 @@
 import TBSCloseHeaderFilter from './TBSCloseHeaderFilter.jsx';
 import TBSReviewTracking from './TBSReviewTracking.jsx';
+import TBSPendingClientRequests from './TBSPendingClientRequests.jsx';
 import {exportReportSheets} from './tbsReportExport.js';
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
@@ -167,7 +168,12 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     {key:'CRITICAL',label:'Con asuntos críticos',value:totals.withCritical},
   ];
   return <section style={{maxWidth:1250}}>
-    <h2 style={{marginTop:0,color:'#17365D'}}>Monthly Close — CFO Overview</h2>
+    <h2 style={{marginTop:0,color:'#17365D'}}>CFO Overview</h2>
+    <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}} aria-label="Vista CFO">
+      {[["summary","Resumen de cierres"],["reviews","Asuntos y seguimiento ("+allowedReviews.filter(r=>!['RESOLVED','APPROVED'].includes(r.status)).length+")"],["requests","Client Requests pendientes"]].map(([id,label])=><button key={id} type="button" aria-pressed={view===id} onClick={()=>{setOpenHeader(null);setView(id);}} style={{...input,background:view===id?'#17365D':'#fff',color:view===id?'#fff':'#17365D',fontWeight:650,cursor:'pointer'}}>{label}</button>)}
+    </div>
+    {view!=='requests'&&<>
+
     <p style={{fontSize:13,color:'#64748B',lineHeight:1.5}}>
       Resumen administrativo de cierres por cliente. Cada mes tiene 10 verificaciones, o 9 si el cliente no recibe reportes financieros:
       DONE y N/A cuentan como completas. Un asunto HIGH o URGENT pendiente bloquea el envío a revisión.
@@ -189,9 +195,8 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
     </p>
     {error&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>No se pudo cargar el resumen: {error}</div>}
     {exportError&&<div role="alert" style={{...panel,marginBottom:15,color:'#B91C1C'}}>{exportError}</div>}
-    <div style={{display:'flex',gap:8,marginBottom:14,flexWrap:'wrap'}} aria-label="Vista CFO">
-      {[["summary","Resumen de cierres"],["reviews","Asuntos y seguimiento ("+allowedReviews.filter(r=>!['RESOLVED','APPROVED'].includes(r.status)).length+")"]].map(([id,label])=><button key={id} type="button" aria-pressed={view===id} onClick={()=>{setOpenHeader(null);setView(id);}} style={{...input,background:view===id?'#17365D':'#fff',color:view===id?'#fff':'#17365D',fontWeight:650,cursor:'pointer'}}>{label}</button>)}
-    </div>
+    </>}
+    {view==='requests'&&<TBSPendingClientRequests clients={clients}/>}
     {view==='summary'&&<>
     <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(155px,1fr))',gap:10,marginBottom:15}}>
       {cards.map(card=><button type="button" key={card.key} onClick={()=>chooseCard(card.key)}
@@ -269,7 +274,7 @@ export default function TBSMonthlyCloseOverview({clients=[],onOpenClient}){
       closedClientIds={data.closes.filter(c=>c.status==='CLOSED').map(c=>c.client_id)} loading={loading} onRefresh={()=>setReload(v=>v+1)}/>}
     {view==='reviews'&&loading&&loadedMonth!==month&&<p style={{fontSize:13,color:'#64748B'}}>Cargando asuntos del período…</p>}
     <p style={{fontSize:12,color:'#64748B'}}>
-      Este panel refleja registros de Monthly Close y Review Queue; no certifica automáticamente
+      Este panel refleja registros de Monthly Close, Review Queue y Client Requests; no certifica automáticamente
       las conciliaciones ni los estados financieros. Solo puede ser consultado por personal autorizado de TBS.
     </p>
   </section>;

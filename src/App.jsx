@@ -1837,7 +1837,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, isCfo=false,
     ...(isStaff ? [{ id: 'retentions', label: 'Retenciones / Retentions', icon: ListChecks }] : []),
     ...(isStaff ? [
       { id: 'monthly-close', label: 'Monthly Close', icon: ListChecks },
-      ...(isSupervisor ? [{ id: 'monthly-close-overview', label: 'CFO Close Overview', icon: LayoutDashboard },
+      ...(isSupervisor ? [{ id: 'monthly-close-overview', label: 'CFO Overview', icon: LayoutDashboard },
                          { id: 'staff-access', label: 'Staff Access', icon: Users }] : []),
       { id: 'tbs-review', label: 'TBS Review Queue', icon: AlertCircle },
       { id: 'check-templates', label: 'Check Templates', icon: Printer }

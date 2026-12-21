@@ -6,7 +6,7 @@ const btn={background:'#17365D',color:'#fff',border:0,borderRadius:6,padding:'9p
 const input={padding:9,border:'1px solid #cbd5e1',borderRadius:6,maxWidth:'100%',boxSizing:'border-box'};
 const unwrap=r=>{if(r.error)throw r.error;return r.data};
 const closed=s=>['COMPLETED','CANCELLED'].includes(s);
-export default function TBSClientRequests({clientId,isStaff=false}){
+export default function TBSClientRequests({clientId,isStaff=false,requestId=null,detailOnly=false,onRequestChanged}){
  const [recipient,setRecipient]=useState({loading:true});
  const [requests,setRequests]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]);
  const [title,setTitle]=useState(''),[details,setDetails]=useState(''),[dueDate,setDueDate]=useState(''),[reply,setReply]=useState('');
@@ -15,11 +15,20 @@ export default function TBSClientRequests({clientId,isStaff=false}){
  async function load(){
   if(!clientId)return;
   setLoading(true);
-  const q=await supabase.from('tbs_client_requests').select('*').eq('client_id',clientId).order('created_at',{ascending:false}).limit(200);
-  if(q.error)setError(q.error.message);else{setRequests(q.data||[]);setSelected(prev=>prev?(q.data||[]).find(x=>x.id===prev.id)||null:null)}
+  // The CFO follow-up opens the exact authorized request, even beyond the 200 most recent.
+  const query=supabase.from('tbs_client_requests').select('*').eq('client_id',clientId);
+  const q=detailOnly&&requestId
+   ?await query.eq('id',requestId).limit(1)
+   :await query.order('created_at',{ascending:false}).limit(200);
+  if(q.error){setError(q.error.message);if(detailOnly)setSelected(null);}
+  else{
+   const rows=q.data||[];setRequests(rows);
+   setSelected(prev=>detailOnly&&requestId?rows.find(x=>x.id===requestId)||null:prev?rows.find(x=>x.id===prev.id)||null:null);
+   if(detailOnly&&!rows.length)setError('Request not found or no longer accessible.');
+  }
   setLoading(false);
  }
- useEffect(()=>{setSelected(null);setMessages([]);setError('');load()},[clientId]);
+ useEffect(()=>{setSelected(null);setMessages([]);setError('');load()},[clientId,requestId,detailOnly]);
  async function requestEmailApi(body){
   const {data:auth,error:authError}=await supabase.auth.getSession();
   if(authError||!auth?.session?.access_token)throw Error('Staff session expired. Please sign in again.');
@@ -29,18 +38,18 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   return result;
  }
  useEffect(()=>{
-  if(!isStaff||!clientId)return;
+  if(!isStaff||!clientId||detailOnly)return;
   let active=true;
   setRecipient({loading:true});
   requestEmailApi({action:'preview',clientId}).then(result=>{if(active)setRecipient(result)})
    .catch(e=>{if(active)setRecipient({message:e.message||String(e)})});
   return ()=>{active=false};
- },[isStaff,clientId]);
+ },[isStaff,clientId,detailOnly]);
  useEffect(()=>{if(!selected){setFiles([]);return}let active=true;supabase.from('tbs_request_files').select('*').eq('request_id',selected.id).order('created_at',{ascending:false}).then(({data,error})=>{if(active){if(error)setError(error.message);else setFiles(data||[])}});return()=>{active=false}},[selected?.id]);
  useEffect(()=>{if(!selected){setMessages([]);return}let active=true;supabase.from('tbs_request_messages').select('*').eq('request_id',selected.id).order('created_at',{ascending:true}).then(({data,error})=>{if(active){if(error)setError(error.message);else setMessages(data||[])}});return()=>{active=false}},[selected?.id]);
  async function run(fn){
   setBusy(true);setError('');setNotice('');
-  try{const outcome=await fn();await load();setNotice(typeof outcome==='string'?outcome:'Saved successfully.')}catch(e){setError(e.message||String(e))}finally{setBusy(false)}
+  try{const outcome=await fn();await load();onRequestChanged?.();setNotice(typeof outcome==='string'?outcome:'Saved successfully.')}catch(e){setError(e.message||String(e))}finally{setBusy(false)}
  }
  async function notifyRequest(requestId){
   const result=await requestEmailApi({requestId});
@@ -68,8 +77,8 @@ export default function TBSClientRequests({clientId,isStaff=false}){
  async function changeStatus(next){
   if(!selected||!isStaff)return;
   await run(async()=>{
-   const {data:{user}}=await supabase.auth.getUser();
-   unwrap(await supabase.from('tbs_client_requests').update({status:next,completed_by:next==='COMPLETED'?user?.id:null,completed_at:next==='COMPLETED'?new Date().toISOString():null}).eq('id',selected.id).eq('client_id',clientId));
+   const {data:{user},error}=await supabase.auth.getUser();if(error||!user)throw error||Error('Staff session expired.');
+   unwrap(await supabase.from('tbs_client_requests').update({status:next,completed_by:next==='COMPLETED'?user?.id:null,completed_at:next==='COMPLETED'?new Date().toISOString():null}).eq('id',selected.id).eq('client_id',clientId).select('id').single());
    setSelected(x=>x?{...x,status:next}:x);
   })
  }
@@ -112,11 +121,11 @@ export default function TBSClientRequests({clientId,isStaff=false}){
  }
  const visible=requests.filter(r=>statusFilter==='ALL'||(statusFilter==='OPEN'?!closed(r.status):r.status===statusFilter));
  return <section style={{maxWidth:1050}}>
-  <h2>{isStaff?'TBS Client Requests':'Document & Information Requests'}</h2>
-  <p style={{color:'#64748b',fontSize:13}}>Requests, messages and private documents are stored in TBS. When staff creates a request, the requested information and due date are emailed to the client's registered contact, even without a TBS Engine account. Actual delivery depends on the email provider.</p>
+  {!detailOnly&&<><h2>{isStaff?'TBS Client Requests':'Document & Information Requests'}</h2>
+  <p style={{color:'#64748b',fontSize:13}}>Requests, messages and private documents are stored in TBS. When staff creates a request, the requested information and due date are emailed to the client's registered contact, even without a TBS Engine account. Actual delivery depends on the email provider.</p></>}
   {error&&<div role="alert" style={{...panel,color:'#b91c1c'}}>{error}</div>}
   {notice&&<p role="status" style={{color:/not accepted|partially accepted/.test(notice)?'#92400e':'#166534'}}>{notice}</p>}
-  {isStaff&&<div style={panel}><h3>New client request</h3>
+  {isStaff&&!detailOnly&&<div style={panel}><h3>New client request</h3>
    <div style={{fontSize:13,marginBottom:12,padding:10,borderRadius:6,background:recipient.email?'#F0F6FB':'#FFF8E8',color:recipient.email?'#17365D':'#854D0E'}}>
     {recipient.loading?'Checking registered contact…':recipient.email?<><strong>Email recipient:</strong> {recipient.email} <span style={{color:'#64748B'}}>· {recipient.source}</span></>:recipient.message||'No client contact email is registered.'}
    </div>
@@ -127,7 +136,7 @@ export default function TBSClientRequests({clientId,isStaff=false}){
     <div><button style={btn} disabled={busy||!title.trim()||recipient.loading} onClick={createRequest}>Send request</button></div>
    </div>
   </div>}
-  <div style={panel}><div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
+  {!detailOnly&&<div style={panel}><div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>
    <h3 style={{margin:'0 0 8px'}}>Requests ({visible.length})</h3>
    <select style={{...input,marginLeft:'auto'}} value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}>
     <option value="ALL">All</option><option value="OPEN">Active</option><option value="COMPLETED">Completed</option><option value="CANCELLED">Cancelled</option>
@@ -137,7 +146,8 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   {loading?<p>Loading...</p>:!visible.length?<p>No requests found.</p>:visible.map(r=><button key={r.id} onClick={()=>setSelected(r)} style={{display:'block',width:'100%',textAlign:'left',padding:'12px 8px',border:'none',borderBottom:'1px solid #e2e8f0',background:selected?.id===r.id?'#eff6ff':'#fff',cursor:'pointer'}}>
    <strong>{r.title}</strong><div style={{fontSize:12,color:'#64748b'}}>{r.status} · Due: {r.due_date||'Not set'}</div>
   </button>)}
-  </div>
+  </div>}
+  {detailOnly&&loading&&!selected&&<p>Loading request…</p>}
   {selected&&<div style={panel}>
    <h3>{selected.title}</h3><p style={{whiteSpace:'pre-wrap'}}>{selected.details||'No additional instructions.'}</p>
    <p style={{fontSize:13,color:'#64748b'}}>Status: <strong>{selected.status}</strong> · Due: {selected.due_date||'Not set'}</p>
