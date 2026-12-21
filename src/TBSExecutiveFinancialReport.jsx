@@ -13,6 +13,7 @@ import TBSMonthlySalesVisual from './TBSMonthlySalesVisual.jsx';
 import {useOperationalData} from './TBSOperationalKPIs.jsx';
 import {operationalMetricSummary,operationalMetricFormat} from './tbsOperationalMetrics.js';
 import {fiveLargestExpenses} from './tbsExecutiveExpenseFocus.js';
+import {buildPortalSnapshotRows,PORTAL_MONTHS} from './tbsClientPortal.js';
 import {BarChart as VerticalBarChart,Bar,XAxis,YAxis,CartesianGrid,ResponsiveContainer,Tooltip,ReferenceLine,Cell} from 'recharts';
 
 const blankNotes=(clientIndustry)=>({sector:normalizeIndustry(clientIndustry),selectedKpis:[...DEFAULT_KPIS],marketContext:'',marketSource:'',marketSourceDate:'',ownerDiscussion:'',agreements:'',followupDate:'',comparisonMode:'previous',comparisonFrom:'',comparisonTo:'',selectedMonths:[],clientSections:[...DEFAULT_CLIENT_SECTIONS]});
@@ -73,6 +74,25 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
  const [staffEmails,setStaffEmails]=useState({});
  const [historyRefresh,setHistoryRefresh]=useState(0);
  const [downloadingArchive,setDownloadingArchive]=useState('');
+ const [publishingPortal,setPublishingPortal]=useState(false);
+ // Staff-only: store the last 12 monthly KPI snapshots (same P&L engine as this
+ // report) so the client sees them in "Mi negocio" and they feed sector benchmarks.
+ async function publishToPortal(){
+  if(!isStaff||publishingPortal)return;
+  setPublishingPortal(true);setError('');setNotice('');
+  try{
+   const rows=buildPortalSnapshotRows(clientId,to,financialsForRange,PORTAL_MONTHS);
+   if(!rows.length)throw new Error('Selecciona un período válido antes de publicar.');
+   const {error:err}=await supabase.from('tbs_client_health_snapshots').upsert(rows,{onConflict:'client_id,period_start'});
+   if(err)throw err;
+   const complete=rows.filter(r=>r.data_complete).length;
+   setNotice('Portal del cliente actualizado: '+complete+' de '+rows.length+' meses con actividad publicados (hasta '+rows[rows.length-1].period_start.slice(0,7)+').');
+  }catch(e){
+   setError('No se pudo publicar en el portal: '+(e?.message||e));
+  }finally{
+   setPublishingPortal(false);
+  }
+ }
  const historyStamp=timestamp=>timestamp?new Date(timestamp).toLocaleString('es-PR',{dateStyle:'medium',timeStyle:'short'}):'N/D';
  const historyActor=id=>staffEmails[id]||'Personal TBS';
  const metrics=useMemo(()=>executiveMetrics(financials),[financials]);
@@ -353,6 +373,7 @@ export default function TBSExecutiveFinancialReport({clientId,clientIndustry='ge
      <button style={button} disabled={exportingPdf||exportingWord||emailSending} onClick={downloadPdf}>{exportingPdf?'Generando PDF…':'Descargar PDF'}</button>
      <button style={{...button,background:'#507290'}} disabled={exportingWord||exportingPdf||emailSending} onClick={downloadWord}>{exportingWord?'Generando Word…':'Descargar Word'}</button>
      {isStaff&&<button style={{...button,background:'#0F6E56'}} disabled={emailSending||resolvingEmail||exportingPdf||exportingWord} onClick={prepareEmail}>{resolvingEmail?'Buscando correo del cliente…':'Enviar PDF por email'}</button>}
+     {isStaff&&<button style={{...button,background:'#7A4E9C'}} disabled={publishingPortal} title="Publica los últimos 12 meses hasta la fecha final de este reporte en el portal del cliente" onClick={publishToPortal}>{publishingPortal?'Publicando…':'Publicar en portal del cliente'}</button>}
     </div>
    </div>
    {loading&&<p style={{fontSize:12,color:'#64748B'}}>Cargando notas de este período…</p>}
