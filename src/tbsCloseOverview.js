@@ -74,12 +74,13 @@ export function closeColumnOptions(rows=[],staff=new Map()){
  };
 }
 const searchKey=value=>String(value??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase().trim();
-export function filterCloseOverviewRows(rows=[],{search='',filter='ALL',columns={}}={}){
+export function filterCloseOverviewRows(rows=[],{search='',filter='ALL',columns={},selection={},sort=null,staff=new Map()}={}){
  const q=searchKey(search);
  const value=key=>columns[key]||'ALL';
  const matchNumber=(key,row)=>value(key)==='ALL'||(value(key)==='POSITIVE'?Number(row[key])>0:Number(row[key])===Number(value(key)));
  return rows.filter(row=>{
   if(q&&!searchKey(row.clientName).includes(q))return false;
+  if(Object.entries(selection).some(([key,values])=>Array.isArray(values)&&!values.includes(closeHeaderValue(row,key))))return false;
   if(filter!=='ALL'&&(filter==='CRITICAL'?row.critical<=0:row.status!==filter))return false;
   if(value('reportRequired')!=='ALL'&&(row.reportRequired!==false)!==(value('reportRequired')==='YES'))return false;
   const progress=value('progress');
@@ -91,6 +92,11 @@ export function filterCloseOverviewRows(rows=[],{search='',filter='ALL',columns=
   if(preparer!=='ALL'&&(preparer==='NONE'?Boolean(row.preparerId):row.preparerId!==preparer))return false;
   return true;
  }).sort((a,b)=>{
+  if(sort?.key&&Object.hasOwn(CLOSE_HEADER_LABELS,sort.key)&&['asc','desc'].includes(sort.direction)){
+   const cmp=compareCloseHeader(a,b,sort.key,staff);
+   if(cmp)return sort.direction==='desc'?-cmp:cmp;
+   return collator.compare(a.clientName,b.clientName)||String(a.clientId||'').localeCompare(String(b.clientId||''));
+  }
   if(a.critical!==b.critical)return b.critical-a.critical;
   const rank={NOT_STARTED:0,IN_PROGRESS:1,READY_FOR_REVIEW:2,CLOSED:3};
   return (rank[a.status]??4)-(rank[b.status]??4)||a.clientName.localeCompare(b.clientName,'es');
@@ -101,4 +107,63 @@ export function describeCloseColumnFilters(columns={},options={}){
   const value=columns[key];if(!value||value==='ALL')return [];
   return [label+': '+(options[key]?.find(([id])=>id===value)?.[1]||'Valor seleccionado')];
  }).join(' | ');
+}
+
+export const CLOSE_HEADER_LABELS=Object.freeze({client:'Cliente',reportRequired:'Reportes financieros',status:'Estado',...CLOSE_COLUMN_FILTER_LABELS});
+const collator=new Intl.Collator('es-PR',{sensitivity:'base',numeric:true});
+export const isNumericCloseHeader=key=>['progress','doneNA','pending','critical'].includes(key);
+export function closeHeaderValue(row,key){
+ switch(key){
+  case 'client':return String(row.clientName||'Sin nombre');
+  case 'reportRequired':return row.reportRequired!==false?'YES':'NO';
+  case 'status':return row.status||'NOT_STARTED';
+  case 'doneNA':return doneKey(row);
+  case 'preparer':return row.preparerId||'NONE';
+  case 'progress':case 'pending':case 'critical':return String(Number(row[key])||0);
+  default:return '';
+ }
+}
+export function closeHeaderValueLabel(key,value,staff=new Map()){
+ if(key==='status')return CLOSE_STATUS_LABELS[value]||value;
+ if(key==='reportRequired')return value==='YES'?'Sí':'No aplica';
+ if(key==='preparer')return closePreparerLabel(staff,value==='NONE'?null:value);
+ return key==='progress'?value+'%':value;
+}
+function compareHeaderValues(key,a,b,staff){
+ if(key==='doneNA'){
+  const [ad,an]=a.split(' / ').map(Number),[bd,bn]=b.split(' / ').map(Number);
+  return ad-bd||an-bn;
+ }
+ if(isNumericCloseHeader(key))return Number(a)-Number(b);
+ return collator.compare(closeHeaderValueLabel(key,a,staff),closeHeaderValueLabel(key,b,staff));
+}
+export function compareCloseHeader(a,b,key,staff=new Map()){
+ return compareHeaderValues(key,closeHeaderValue(a,key),closeHeaderValue(b,key),staff);
+}
+export function closeHeaderValues(rows=[],staff=new Map()){
+ return Object.fromEntries(Object.keys(CLOSE_HEADER_LABELS).map(key=>[
+  key,[...new Set(rows.map(row=>closeHeaderValue(row,key)))].sort((a,b)=>compareHeaderValues(key,a,b,staff)).map(value=>[value,closeHeaderValueLabel(key,value,staff)]),
+ ]));
+}
+export function describeCloseHeaderSelection(selection={},sort=null,staff=new Map()){
+ const filters=Object.entries(CLOSE_HEADER_LABELS).flatMap(([key,label])=>{
+  const values=selection[key];if(!Array.isArray(values))return [];
+  if(!values.length)return [label+': Ninguno'];
+  const labels=values.slice(0,3).map(v=>String(closeHeaderValueLabel(key,v,staff)).slice(0,60));
+  const suffix=values.length>3?' y '+(values.length-3)+' más':'';
+  return [label+': '+labels.join(', ')+suffix];
+ });
+ if(sort?.key&&Object.hasOwn(CLOSE_HEADER_LABELS,sort.key)){
+  const numeric=isNumericCloseHeader(sort.key);
+  const order=sort.direction==='desc'?(numeric?'Mayor a menor':'Z a A'):(numeric?'Menor a mayor':'A a Z');
+  filters.push('Orden: '+CLOSE_HEADER_LABELS[sort.key]+' ('+order+')');
+ }
+ return filters.join(' | ');
+}
+export function searchCloseHeaderValues(options=[],query=''){
+ const q=searchKey(query);
+ return options.filter(([,label])=>!q||searchKey(label).includes(q));
+}
+export function toggleCloseHeaderValues(selected=[],values=[],checked){
+ const next=new Set(selected);for(const value of values){if(checked)next.add(value);else next.delete(value);}return [...next];
 }
