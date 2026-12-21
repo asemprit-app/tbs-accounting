@@ -34,7 +34,20 @@ export const INDUSTRY_OPTIONS=Object.freeze([
  ['construction','Construcción y contratistas'],
  ['hospitality','Hospedaje y alquiler a corto plazo'],
  ['solar','Energía solar y servicios técnicos'],
+ ['customs_logistics','Servicios aduanales, importación marítima y logística'],
+ ['lottery_retail','Venta de billetes de lotería'],
+ ['insurance','Seguros misceláneos, auto y propiedad'],
+ ['hvac','Instalación y servicios de aire acondicionado'],
+ ['commercial_leasing','Arrendamiento comercial en cascos urbanos'],
 ]);
+
+export function normalizeIndustry(value){
+ return INDUSTRY_OPTIONS.some(([key])=>key===value)?value:'general';
+}
+// Saved period-specific choices take precedence over the profile, including general.
+export function resolveExecutiveIndustry(profileIndustry,savedIndustry){
+ return INDUSTRY_OPTIONS.some(([key])=>key===savedIndustry)?savedIndustry:normalizeIndustry(profileIndustry);
+}
 const SECTOR_SIGNALS=Object.freeze({
  general:['Revisar demanda de clientes, políticas de precios y movimientos de competidores locales.','Verificar cambios en costos de suplidores, capacidad operativa y estacionalidad antes de definir metas.'],
  services:['Evaluar paquetes recurrentes, retención de clientes y rentabilidad por servicio.','Investigar tarifas competidoras y disponibilidad de profesionales calificados.'],
@@ -54,6 +67,11 @@ const SECTOR_SIGNALS=Object.freeze({
  construction:['Evaluar margen por contrato, avance facturado y cobros por etapa.','Vigilar cambios en costos de materiales, retrasos de proyectos y subcontratación.'],
  hospitality:['Analizar ocupación, tarifa promedio, ingreso por noche disponible y costos por estadía. Evaluar ventas directas, estancias diferenciadas y precios por temporada en alquileres a corto plazo.','Contrastar temporada, comisiones de plataformas, oferta comparable en la zona, costos de limpieza y mantenimiento y requisitos locales; validar rentabilidad neta antes de ampliar capacidad.'],
  solar:['Medir margen por instalación, cartera de proyectos y plazo de cobro.','Validar costos de equipos, financiamiento disponible y tiempos de permisos.'],
+ customs_logistics:["Evaluar volumen de embarques, captación y retención de importadores, acuerdos con agentes aduanales y servicios recurrentes. Medir conversión de prospectos, comisiones e ingreso por embarque o cuenta; identificar oportunidades según tipo de carga y rutas servidas.","Monitorear variaciones en fletes, demoras portuarias, requisitos documentales y regulatorios, dependencia de agentes y concentración de clientes; validar las condiciones de cada contrato."],
+ lottery_retail:["Medir comisiones reales por billete o producto autorizado, rotación, ventas por período y rentabilidad por punto de venta. Fortalecer la conciliación de billetes vendidos, devueltos y efectivo, diferenciando ventas brutas de comisiones propias.","Vigilar diferencias de caja, inventario de billetes, estacionalidad, cambios en comisiones y reglas del operador; mantener controles sobre devoluciones, seguridad y cumplimiento."],
+ insurance:["Evaluar renovaciones, conversión de cotizaciones y retención de asegurados; medir comisiones por póliza, rentabilidad por línea de seguro y oportunidades de cobertura complementaria según las necesidades del cliente.","Monitorear variaciones de primas, cancelaciones, disponibilidad de cobertura, exposición a eventos catastróficos y dependencia de aseguradoras; verificar términos contractuales y cumplimiento."],
+ hvac:["Evaluar contratos de mantenimiento preventivo, reparaciones e instalaciones; medir margen por orden de trabajo, ingresos recurrentes, capacidad de técnicos y rentabilidad por tipo de equipo.","Monitorear estacionalidad, costos y disponibilidad de repuestos, tiempos de respuesta, garantías, retrabajos y gastos de transporte; validar capacidad antes de ampliar operaciones."],
+ commercial_leasing:["Evaluar ocupación, renta por unidad o metro cuadrado, mezcla de inquilinos, duración de vacancia y cobros. Validar flujo peatonal, acceso, demanda de negocios locales y rendimiento de mejoras antes de invertir.","Vigilar morosidad, concentración de inquilinos, vacancia prolongada, costos de mantenimiento, seguros y mejoras; calcular ocupación de equilibrio y exposición a renovaciones contractuales."],
 });
 const round2=x=>Math.round((Number(x)||0)*100)/100;
 const usd=x=>Number(x).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:2,maximumFractionDigits:2});

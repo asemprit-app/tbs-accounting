@@ -24,6 +24,7 @@ import { BarChart, Bar, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, Cart
 import { supabase } from './supabaseClient';
 import TBSControlCenter from './TBSControlCenter';
 import TBSExecutiveFinancialReport from './TBSExecutiveFinancialReport.jsx';
+import { INDUSTRY_OPTIONS, normalizeIndustry } from './tbsExecutiveReportRules.js';
 import {previousComparablePeriod} from './tbsExecutiveReportRules.js';
 import TBSMonthlyCloseOverview from './TBSMonthlyCloseOverview.jsx';
 import TBSClientRequests from './TBSClientRequests';
@@ -814,12 +815,12 @@ export default function App() {
   const [requiresPasswordSetup, setRequiresPasswordSetup] = useState(() => new URLSearchParams(window.location.search).get('setup') === 'staff');
   const [addClientBusy, setAddClientBusy] = useState(false);
 
-  async function addClient(name, financialReportsRequired = true) {
+  async function addClient(name, financialReportsRequired = true, industry = 'general') {
     const trimmed = (name || '').trim();
     if (!trimmed) return;
     setAddClientBusy(true);
     try {
-      const { data, error } = await supabase.from('clients').insert({ name: trimmed, financial_reports_required: financialReportsRequired }).select().single();
+      const { data, error } = await supabase.from('clients').insert({ name: trimmed, financial_reports_required: financialReportsRequired, industry: normalizeIndustry(industry) }).select().single();
       if (error) { alert('Could not create the client: ' + error.message); return; }
       await supabase.rpc('sync_chart_of_accounts_from_tbs');
       setClients(prev => [...prev, data].sort((a, b) => a.name.localeCompare(b.name)));
@@ -830,10 +831,10 @@ export default function App() {
     }
   }
 
-  async function editClient(id, name, financialReportsRequired = true) {
+  async function editClient(id, name, financialReportsRequired = true, industry = 'general') {
     const trimmed = (name || '').trim();
     if (!id || !trimmed) return false;
-    const { data, error } = await supabase.from('clients').update({ name: trimmed, financial_reports_required: financialReportsRequired }).eq('id', id).select().single();
+    const { data, error } = await supabase.from('clients').update({ name: trimmed, financial_reports_required: financialReportsRequired, industry: normalizeIndustry(industry) }).eq('id', id).select().single();
     if (error) {
       alert('Could not update the client: ' + error.message);
       return false;
@@ -1695,7 +1696,7 @@ async function fetchAllRows(table, clientId, orderCol) {
             clients={clients} isStaff={isStaff} businessName={businessName}
           />
         )}
-        {!portalLimited && tab === 'reports' && <ReportsView isStaff={isStaff} canExecutive={isSupervisor} clientId={clientId} transactions={transactions} invoices={invoices} glName={glName} invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal} invoiceRevenueSubtotal={invoiceRevenueSubtotal} invoiceReimbursableSubtotal={invoiceReimbursableSubtotal} accounts={accounts} journalEntries={journalEntries} businessName={businessName} reconciliations={reconciliations} />}
+        {!portalLimited && tab === 'reports' && <ReportsView isStaff={isStaff} canExecutive={isSupervisor} clientId={clientId} clientIndustry={normalizeIndustry(clients.find(c=>c.id===clientId)?.industry)} transactions={transactions} invoices={invoices} glName={glName} invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal} invoiceRevenueSubtotal={invoiceRevenueSubtotal} invoiceReimbursableSubtotal={invoiceReimbursableSubtotal} accounts={accounts} journalEntries={journalEntries} businessName={businessName} reconciliations={reconciliations} />}
         {!portalLimited && tab === 'accounts' && <ChartOfAccountsView accounts={accounts} setAccounts={setAccounts} confirmAccountImpact={confirmAccountImpact} isMaster={businessName === 'Twelve Business Strategies'} />}
         {!portalLimited && tab === 'rules' && <RulesView rules={rules} setRules={setRules} accounts={accounts} />}
         {!portalLimited && tab === 'journal' && <JournalEntriesView journalEntries={journalEntries} setJournalEntries={setJournalEntries} confirmJournalImpact={confirmJournalImpact} accounts={accounts} />}
@@ -1734,6 +1735,8 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
   const [editClientName, setEditClientName] = useState('');
   const [editReportsRequired,setEditReportsRequired]=useState(true);
   const [newReportsRequired,setNewReportsRequired]=useState(true);
+  const [newIndustry,setNewIndustry]=useState('general');
+  const [editIndustry,setEditIndustry]=useState('general');
   const [editingClientId,setEditingClientId]=useState(null);
   const [showClientAccess, setShowClientAccess] = useState(false);
   const [accessEmail, setAccessEmail] = useState('');
@@ -1791,6 +1794,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     if (!client) return;
     setEditClientName(client.name || '');
     setEditReportsRequired(client.financial_reports_required!==false);
+    setEditIndustry(normalizeIndustry(client.industry));
     setEditingClientId(client.id);
     setEditingClient(true);
     setAddingClient(false);
@@ -1799,7 +1803,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
   async function submitEditClient() {
     if (!editClientName.trim()) return;
     if(editingClientId!==selectedClientId){setEditingClient(false);return;}
-    const ok = await onEditClient(editingClientId, editClientName,editReportsRequired);
+    const ok = await onEditClient(editingClientId, editClientName,editReportsRequired,editIndustry);
     if (ok) {
       setEditingClient(false);
       setEditClientName('');
@@ -1819,7 +1823,8 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
 
   function submitNewClient() {
     if (!newClientName.trim()) return;
-    onAddClient(newClientName,newReportsRequired);
+    onAddClient(newClientName,newReportsRequired,newIndustry);
+    setNewIndustry('general');
     setNewReportsRequired(true);
     setNewClientName('');
     setAddingClient(false);
@@ -1861,7 +1866,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
           </select>
           {!addingClient && !editingClient && (
             <div style={{ margin: '0 10px 16px', display: 'flex', gap: 6 }}>
-              <button onClick={() => {setNewReportsRequired(true);setAddingClient(true);}} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, background: 'transparent', color: '#fff', border: '1px dashed rgba(255,255,255,0.4)', borderRadius: 6, padding: '5px 6px', cursor: 'pointer', fontSize: 11 }}>
+              <button onClick={() => {setNewReportsRequired(true);setNewIndustry('general');setAddingClient(true);}} style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 5, background: 'transparent', color: '#fff', border: '1px dashed rgba(255,255,255,0.4)', borderRadius: 6, padding: '5px 6px', cursor: 'pointer', fontSize: 11 }}>
                 <Plus size={12} /> New
               </button>
               <button onClick={beginEditClient} style={{ flex: 1, background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 6, padding: '5px 6px', cursor: 'pointer', fontSize: 11 }}>
@@ -1897,6 +1902,11 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
               <input autoFocus placeholder="Client name" value={newClientName} onChange={e => setNewClientName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') submitNewClient(); if (e.key === 'Escape') { setAddingClient(false); setNewClientName(''); } }}
                 style={{ fontSize: 13, borderRadius: 6, border: 'none', padding: '6px 8px' }} />
+              <label style={{fontSize:12,display:'flex',flexDirection:'column',gap:5}}>Industry / Industria
+                <select value={newIndustry} onChange={e=>setNewIndustry(e.target.value)} style={{width:'100%',minWidth:0,boxSizing:'border-box',border:0,borderRadius:6,padding:'6px 8px',fontSize:12,color:'#17365D',background:'#fff'}}>
+                  {INDUSTRY_OPTIONS.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
               <label style={{fontSize:12,display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={newReportsRequired} onChange={e=>setNewReportsRequired(e.target.checked)}/> Financial reports required</label>
               <div style={{ display: 'flex', gap: 6 }}>
                 <button onClick={submitNewClient} disabled={addClientBusy} style={{ flex: 1, background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 6, padding: '5px 8px', cursor: 'pointer', fontSize: 12 }}>
@@ -1913,6 +1923,12 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
               <input autoFocus placeholder="Client name" value={editClientName} onChange={e => setEditClientName(e.target.value)}
                 onKeyDown={e => { if (e.key === 'Enter') submitEditClient(); if (e.key === 'Escape') { setEditingClient(false); setEditClientName(''); } }}
                 style={{ fontSize: 13, borderRadius: 6, border: 'none', padding: '6px 8px' }} />
+              <label style={{fontSize:12,display:'flex',flexDirection:'column',gap:5}}>Industry / Industria
+                <select value={editIndustry} onChange={e=>setEditIndustry(e.target.value)} style={{width:'100%',minWidth:0,boxSizing:'border-box',border:0,borderRadius:6,padding:'6px 8px',fontSize:12,color:'#17365D',background:'#fff'}}>
+                  {INDUSTRY_OPTIONS.map(([key,label])=><option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+              <div style={{fontSize:10,opacity:0.85}}>Default industry for new executive financial reports.</div>
               <label style={{fontSize:12,display:'flex',alignItems:'center',gap:6}}><input type="checkbox" checked={editReportsRequired} onChange={e=>setEditReportsRequired(e.target.checked)}/> Financial reports required</label>
               <div style={{fontSize:10,opacity:0.85}}>Uncheck if the client does not receive financial reports. Report delivery is excluded from open monthly close progress.</div>
               <div style={{ display: 'flex', gap: 6 }}>
@@ -6607,7 +6623,7 @@ function naturalAmount(gl, amount, accounts) {
   return { amount, type: acct?.type || 'Expense' };
 }
 
-function ReportsView({ isStaff, canExecutive = false, clientId, transactions, invoices, glName, invoiceTotal, invoiceSubtotal, invoiceRevenueSubtotal, invoiceReimbursableSubtotal, accounts, journalEntries, businessName, reconciliations }) {
+function ReportsView({ isStaff, canExecutive = false, clientId, clientIndustry = 'general', transactions, invoices, glName, invoiceTotal, invoiceSubtotal, invoiceRevenueSubtotal, invoiceReimbursableSubtotal, accounts, journalEntries, businessName, reconciliations }) {
   const cardSourceSigns = useMemo(() => inferCreditCardSourceSigns(accounts,transactions,journalEntries,reconciliations),[accounts,transactions,journalEntries,reconciliations]);
   const [preset, setPreset] = useState('this_month');
   const [selectedReport, setSelectedReport] = useState('pnl');
@@ -7275,7 +7291,7 @@ function ReportsView({ isStaff, canExecutive = false, clientId, transactions, in
         </div>
       </Card>}
       {canExecutive && showExecutiveReport ? <TBSExecutiveFinancialReport
-        isStaff={isStaff} clientId={clientId} businessName={businessName} from={from} to={to}
+        isStaff={isStaff} clientId={clientId} clientIndustry={clientIndustry} businessName={businessName} from={from} to={to}
         financials={executiveFinancials} prior={priorFinancial} financialsForRange={financialsForExecutiveRange}
         onClose={()=>setShowExecutiveReport(false)}
         onOpenPeriod={openExecutiveSavedPeriod}

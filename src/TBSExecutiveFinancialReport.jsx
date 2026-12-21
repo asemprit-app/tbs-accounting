@@ -1,6 +1,6 @@
 import React,{useEffect,useMemo,useState} from 'react';
 import {supabase} from './supabaseClient';
-import {KPI_OPTIONS,DEFAULT_KPIS,INDUSTRY_OPTIONS,executiveMetrics,executiveNarrative,comparisonChange} from './tbsExecutiveReportRules.js';
+import {KPI_OPTIONS,DEFAULT_KPIS,INDUSTRY_OPTIONS,normalizeIndustry,resolveExecutiveIndustry,executiveMetrics,executiveNarrative,comparisonChange} from './tbsExecutiveReportRules.js';
 import {executivePdfBlob,executivePdfFilename,blobToPdfBase64} from './tbsExecutiveReportPdf.js';
 import {downloadExecutiveWord} from './tbsExecutiveReportWord.js';
 import {executiveEmailMessage,executiveEmailSubject,validRecipientEmail} from './tbsExecutiveEmail.js';
@@ -15,7 +15,7 @@ import {operationalMetricSummary,operationalMetricFormat} from './tbsOperational
 import {fiveLargestExpenses} from './tbsExecutiveExpenseFocus.js';
 import {BarChart as VerticalBarChart,Bar,XAxis,YAxis,CartesianGrid,ResponsiveContainer,Tooltip,ReferenceLine,Cell} from 'recharts';
 
-const blankNotes=()=>({sector:'general',selectedKpis:[...DEFAULT_KPIS],marketContext:'',marketSource:'',marketSourceDate:'',ownerDiscussion:'',agreements:'',followupDate:'',comparisonMode:'previous',comparisonFrom:'',comparisonTo:'',selectedMonths:[],clientSections:[...DEFAULT_CLIENT_SECTIONS]});
+const blankNotes=(clientIndustry)=>({sector:normalizeIndustry(clientIndustry),selectedKpis:[...DEFAULT_KPIS],marketContext:'',marketSource:'',marketSourceDate:'',ownerDiscussion:'',agreements:'',followupDate:'',comparisonMode:'previous',comparisonFrom:'',comparisonTo:'',selectedMonths:[],clientSections:[...DEFAULT_CLIENT_SECTIONS]});
 const field={width:'100%',boxSizing:'border-box',padding:9,border:'1px solid #CBD5E1',borderRadius:6,fontSize:13};
 const panel={background:'#fff',border:'1px solid #DFE5ED',borderRadius:9,padding:17,marginTop:14};
 const button={background:'#17365D',color:'#fff',padding:'9px 13px',border:0,borderRadius:6,cursor:'pointer',fontWeight:600};
@@ -49,8 +49,8 @@ function BarChart({title,items}){
   </div>
  </div>;
 }
-export default function TBSExecutiveFinancialReport({clientId,businessName,from,to,financials,prior,financialsForRange,isStaff=false,onClose,onOpenPeriod}){
- const [notes,setNotes]=useState(blankNotes);
+export default function TBSExecutiveFinancialReport({clientId,clientIndustry='general',businessName,from,to,financials,prior,financialsForRange,isStaff=false,onClose,onOpenPeriod}){
+ const [notes,setNotes]=useState(()=>blankNotes(clientIndustry));
  const {definitions:operationalDefinitions,values:operationalValues,loading:operationalLoading,error:operationalError} = useOperationalData(clientId);
  const [monthToAdd,setMonthToAdd]=useState('');
  const [emailOpen,setEmailOpen]=useState(false);
@@ -136,7 +136,7 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
  }
  useEffect(()=>{
   let active=true;
-  setLoading(true);setError('');setNotice('');setDirty(false);setNotes(blankNotes());setEmailOpen(false);
+  setLoading(true);setError('');setNotice('');setDirty(false);setNotes(blankNotes(clientIndustry));setEmailOpen(false);
   (async()=>{
    try{
     const r=await supabase.from('tbs_executive_report_notes').select('*')
@@ -145,7 +145,7 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
     if(active&&r.data){
      const row=r.data;
      setNotes({
-      sector:row.sector||'general',
+      sector:resolveExecutiveIndustry(clientIndustry,row.sector),
       selectedKpis:(Array.isArray(row.selected_kpis)?row.selected_kpis:[...DEFAULT_KPIS])
         .filter(key=>KPI_OPTIONS.some(option=>option.key===key)),
       marketContext:row.market_context||'',marketSource:row.market_source||'',
@@ -646,9 +646,13 @@ export default function TBSExecutiveFinancialReport({clientId,businessName,from,
   {section('Análisis de mercado e industria',<>
    <p style={{fontSize:12,color:'#64748B'}}>No se importan automáticamente datos de mercado en tiempo real. Las hipótesis sectoriales deben contrastarse con clientes, competidores y fuentes verificables antes de adoptarse como hechos.</p>
    <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit,minmax(200px,1fr))',gap:12}}>
-    <label style={{fontSize:12}}>Industria<select value={notes.sector} disabled={loading} style={{...field,display:'block',marginTop:5}} onChange={e=>change('sector',e.target.value)}>
-     {INDUSTRY_OPTIONS.map(([id,label])=><option value={id} key={id}>{label}</option>)}
-    </select></label>
+    <div style={{fontSize:12}}>
+     <label>Industria<select value={notes.sector} disabled={loading} style={{...field,display:'block',marginTop:5}} onChange={e=>change('sector',e.target.value)}>
+      {INDUSTRY_OPTIONS.map(([id,label])=><option value={id} key={id}>{label}</option>)}
+     </select></label>
+     <span style={{display:'block',marginTop:6,color:'#64748B',fontSize:11}}>Perfil del cliente: {getSector(clientIndustry)}</span>
+     {notes.sector!==normalizeIndustry(clientIndustry)&&<button type="button" disabled={loading} onClick={()=>change('sector',normalizeIndustry(clientIndustry))} style={{background:'none',border:0,color:'#245C8C',padding:'5px 0',textDecoration:'underline',fontSize:11,cursor:'pointer'}}>Usar industria del perfil</button>}
+    </div>
     <label style={{fontSize:12}}>Fuente externa consultada<input value={notes.marketSource} disabled={loading}
       onChange={e=>change('marketSource',e.target.value)} placeholder="Informe, enlace o entidad" style={{...field,display:'block',marginTop:5}}/></label>
     <label style={{fontSize:12}}>Fecha de la fuente<input type="date" value={notes.marketSourceDate} disabled={loading}

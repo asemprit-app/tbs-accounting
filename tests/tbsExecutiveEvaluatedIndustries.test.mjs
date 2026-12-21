@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {INDUSTRY_OPTIONS,executiveNarrative} from '../src/tbsExecutiveReportRules.js';
+import {readFileSync} from 'node:fs';
+import {INDUSTRY_OPTIONS,executiveNarrative,normalizeIndustry,resolveExecutiveIndustry} from '../src/tbsExecutiveReportRules.js';
 import {executiveReportPrintHtml} from '../src/tbsExecutiveReportPrint.js';
 
 const evaluated=[
@@ -12,6 +13,11 @@ const evaluated=[
  ['aesthetic_gynecology','Ginecología y estética íntima femenina',/margen por procedimiento/,/consentimiento/],
  ['gym','Gimnasios',/retención de socios/,/mantenimiento de equipos/],
  ['hospitality','Hospedaje y alquiler a corto plazo',/ingreso por noche disponible/,/comisiones de plataformas/],
+ ['customs_logistics','Servicios aduanales, importación marítima y logística',/volumen de embarques/,/demoras portuarias/],
+ ['lottery_retail','Venta de billetes de lotería',/comisiones reales/,/diferencias de caja/i],
+ ['insurance','Seguros misceláneos, auto y propiedad',/renovaciones/,/cancelaciones/],
+ ['hvac','Instalación y servicios de aire acondicionado',/mantenimiento preventivo/,/retrabajos/],
+ ['commercial_leasing','Arrendamiento comercial en cascos urbanos',/mezcla de inquilinos/,/vacancia prolongada/],
 ];
 
 test('all evaluated industries have a distinct selectable sector and specific guidance',()=>{
@@ -45,4 +51,31 @@ test('print includes the selected industry and its guidance without replacing re
   assert.match(html,/Observación registrada por gerencia/);
   assert.match(html,/Fuente registrada por gerencia/);
  }
+});
+
+
+test('profile industry is the default for new periods; saved period choices are preserved',()=>{
+ for(const [key] of INDUSTRY_OPTIONS){
+  assert.equal(normalizeIndustry(key),key);
+  assert.equal(resolveExecutiveIndustry(key,undefined),key);
+  assert.equal(resolveExecutiveIndustry('general',key),key);
+ }
+ assert.equal(resolveExecutiveIndustry('hvac','general'),'general');
+ assert.equal(resolveExecutiveIndustry('hvac','unknown'),'hvac');
+ assert.equal(resolveExecutiveIndustry('unknown',undefined),'general');
+ assert.equal(normalizeIndustry(null),'general');
+});
+
+test('Client Profile and Executive Report share the catalog and persist the selected industry',()=>{
+ const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
+ const report=readFileSync(new URL('../src/TBSExecutiveFinancialReport.jsx',import.meta.url),'utf8');
+ const sql=readFileSync(new URL('../supabase/migrations/20261221031832_client_profile_industry.sql',import.meta.url),'utf8');
+ assert.ok(app.includes('industry: normalizeIndustry(industry)'));
+ assert.ok(app.includes('onEditClient(editingClientId, editClientName,editReportsRequired,editIndustry)'));
+ assert.ok(app.includes('onAddClient(newClientName,newReportsRequired,newIndustry)'));
+ assert.ok(app.includes('clientIndustry={normalizeIndustry(clients.find(c=>c.id===clientId)?.industry)}'));
+ assert.ok(app.includes('clientIndustry={clientIndustry} businessName={businessName}'));
+ assert.ok(report.includes('sector:resolveExecutiveIndustry(clientIndustry,row.sector)'));
+ assert.ok(report.includes('Usar industria del perfil'));
+ for(const [key] of INDUSTRY_OPTIONS)assert.ok(sql.includes("'"+key+"'"));
 });
