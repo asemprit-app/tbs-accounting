@@ -17,7 +17,14 @@ const evaluated=[
  ['lottery_retail','Venta de billetes de lotería',/comisiones reales/,/diferencias de caja/i],
  ['insurance','Seguros misceláneos, auto y propiedad',/renovaciones/,/cancelaciones/],
  ['hvac','Instalación y servicios de aire acondicionado',/mantenimiento preventivo/,/retrabajos/],
- ['commercial_leasing','Arrendamiento comercial en cascos urbanos',/mezcla de inquilinos/,/vacancia prolongada/],
+ ['commercial_leasing','Arrendamiento comercial',/mezcla de inquilinos/,/vacancia prolongada/],
+ ['nonprofit','Entidades sin fines de lucro',/costo por programa/,/vencimientos de subvenciones/i],
+ ['septic_services','Recogido y limpieza de pozos sépticos',/densidad de rutas/,/disposición autorizada/i],
+ ['entertainment_events','Organización de eventos y entretenimiento',/margen por evento/,/cancelaciones/i],
+ ['auto_repair','Mecánica automotriz',/horas facturables/,/retrabajos/i],
+ ['wellness_aesthetics','Wellness y estética clínica',/utilización de equipos/,/seguridad del paciente/i],
+ ['financial_consulting','Consultoría financiera',/rentabilidad por nivel de servicio/,/alcance no facturado/i],
+ ['pharma_validation','Validaciones en la industria farmacéutica',/validación de procesos/,/integridad de datos/i],
 ];
 
 test('all evaluated industries have a distinct selectable sector and specific guidance',()=>{
@@ -36,6 +43,8 @@ test('existing selections remain valid, and every industry has distinct guidance
  const oldKeys=['general','services','retail','restaurant','pharmacy','healthcare','veterinary','eldercare','gym','construction','hospitality','solar'];
  const keys=INDUSTRY_OPTIONS.map(([key])=>key);
  assert.ok(oldKeys.every(key=>keys.includes(key)));
+ assert.equal(keys.length,30);
+ assert.equal(INDUSTRY_OPTIONS.find(([key])=>key==='commercial_leasing')[1],'Arrendamiento comercial');
  assert.equal(new Set(keys).size,keys.length);
  assert.equal(new Set(keys.map(key=>executiveNarrative({}, {}, key).sectorOpportunities)).size,keys.length);
 });
@@ -69,7 +78,7 @@ test('profile industry is the default for new periods; saved period choices are 
 test('Client Profile and Executive Report share the catalog and persist the selected industry',()=>{
  const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
  const report=readFileSync(new URL('../src/TBSExecutiveFinancialReport.jsx',import.meta.url),'utf8');
- const sql=readFileSync(new URL('../supabase/migrations/20261221031832_client_profile_industry.sql',import.meta.url),'utf8');
+ const sql=readFileSync(new URL('../supabase/migrations/20261221034339_expand_client_industries.sql',import.meta.url),'utf8');
  assert.ok(app.includes('industry: normalizeIndustry(industry)'));
  assert.ok(app.includes('onEditClient(editingClientId, editClientName,editReportsRequired,editIndustry)'));
  assert.ok(app.includes('onAddClient(newClientName,newReportsRequired,newIndustry)'));
