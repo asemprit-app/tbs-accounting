@@ -25,7 +25,7 @@ function QrImage({text,size=150}){
  return uri?<img src={uri} alt="Código QR" width={size} height={size}/>:null;
 }
 
-export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJournalEntry,newId}) {
+export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJournalEntry,newId,isStaff=true}) {
  const [program,setProgram]=useState(null),[form,setForm]=useState(null),[rewards,setRewards]=useState([]);
  const [members,setMembers]=useState([]),[loading,setLoading]=useState(true),[msg,setMsg]=useState(null);
  const [reward,setReward]=useState({name:'',points_cost:'',cash_cost:''}),[deviceLabel,setDeviceLabel]=useState('Caja principal'),[deviceLink,setDeviceLink]=useState('');
@@ -53,13 +53,13 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
  useEffect(()=>{setSummary(null);setDeviceLink('');setMsg(null);if(clientId)load();},[clientId,load]);
 
  const loadClose=useCallback(async()=>{
-  if(!program)return;
+  if(!program||!isStaff)return;
   const [cur,prev]=await Promise.all([
    supabase.from('loyalty_period_closes').select('*').eq('client_id',clientId).eq('period_month',periodDate).maybeSingle(),
    supabase.from('loyalty_period_closes').select('liability_amount,period_month').eq('client_id',clientId).not('je_id','is',null).lt('period_month',periodDate).order('period_month',{ascending:false}).limit(1),
   ]);
   setCloseRow(cur.data||null);setLastPosted(Number(prev.data?.[0]?.liability_amount)||0);
- },[program,clientId,periodDate]);
+ },[program,clientId,periodDate,isStaff]);
  useEffect(()=>{loadClose();},[loadClose]);
 
  const liabilityAccts=useMemo(()=>accounts.filter(a=>a.type==='Liability'),[accounts]);
@@ -68,7 +68,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
  const say=(text,ok=false)=>setMsg({text,ok});
 
  async function saveProgram(e){
-  e.preventDefault();setBusy(true);
+  e.preventDefault();if(!isStaff)return;setBusy(true);
   const row={name:form.name,industry:form.industry,earn_mode:form.earn_mode,earn_rate:Number(form.earn_rate),welcome_bonus:Number(form.welcome_bonus),
    value_per_point:Number(form.value_per_point),daily_cap_points:Number(form.daily_cap_points),liability_gl:form.liability_gl||null,expense_gl:form.expense_gl||null,tiers:form.tiers};
   const {error}=program?await supabase.from('loyalty_programs').update(row).eq('id',program.id)
@@ -84,7 +84,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
   setReward({name:'',points_cost:'',cash_cost:''});load();
  }
  useEffect(()=>{supabase.auth.getUser().then(({data})=>setOwnerEmail(String(data?.user?.email||'').toLowerCase()));},[]);
- const canEditMembers=ownerEmail===MEMBER_EDITOR_EMAIL;
+ const canEditMembers=isStaff&&ownerEmail===MEMBER_EDITOR_EMAIL;
  async function saveMember(){
   const {error}=await supabase.rpc('loyalty_staff_update_member',{p_member:editing.member_id,p_name:editing.name,p_phone:editing.phone});
   if(error)return say(error.message?.startsWith('TBLP')?loyaltyErrorMessage(error):error.message);
@@ -104,6 +104,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
   setSummary(data);
  }
  async function publishKpis(){
+  if(!isStaff)return;
   setBusy(true);
   const {error}=await supabase.rpc('loyalty_publish_kpis',{p_client:clientId,p_period:periodDate,p_total_sales:totalSales===''?null:Number(totalSales)});
   setBusy(false);
@@ -113,7 +114,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
  const delta=summary?liabilityDelta(summary.liability_amount,lastPosted):0;
  const entry=summary&&program?proposeLoyaltyJournalEntry({id:newId?newId():String(Date.now()),period,delta,liabilityGl:program.liability_gl,expenseGl:program.expense_gl,programName:program.name}):null;
  async function postEntry(){
-  if(!entry||!onPostJournalEntry)return;
+  if(!isStaff||!entry||!onPostJournalEntry)return;
   if(!window.confirm('Se agregará un asiento de '+money(Math.abs(delta))+' a Journal Entries de '+businessName+'. ¿Continuar?'))return;
   setBusy(true);
   onPostJournalEntry(entry);
@@ -131,7 +132,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
   <p style={{color:'#5B6B7A',marginTop:0}}>{businessName}</p>
   {msg&&<div role="status" style={{padding:'10px 12px',borderRadius:6,marginBottom:12,background:msg.ok?'#E0F2EC':'#FBE7E2',color:msg.ok?'#0C5A49':'#8A2D18'}}>{msg.text}</div>}
 
-  <form style={panel} onSubmit={saveProgram}><h3 style={{marginTop:0}}>1. Programa</h3>
+  {isStaff?<form style={panel} onSubmit={saveProgram}><h3 style={{marginTop:0}}>1. Programa</h3>
    <div style={grid}>
     <div><label style={lbl}>Nombre</label><input style={input} value={form.name} onChange={e=>set('name',e.target.value)} required/></div>
     <div><label style={lbl}>Industria</label><select style={input} value={form.industry} onChange={e=>set('industry',e.target.value)}>{INDUSTRIES.map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></div>
@@ -145,7 +146,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
    </div>
    {form.earn_mode==='per_amount'&&<p style={{fontSize:12,color:'#5B6B7A'}}>Ejemplo: una compra de $25 da {pointsForPurchase(form,25)} puntos.</p>}
    <button style={btn} disabled={busy}>{program?'Guardar cambios':'Crear programa'}</button>
-  </form>
+  </form>:<div style={panel}><h3 style={{marginTop:0}}>Programa de lealtad</h3>{program?<p>{program.name} · {program.earn_mode==='per_visit'?'Puntos por visita':'Puntos por cada $1'}: {program.earn_rate}</p>:<p>TBS debe configurar el programa de lealtad antes de comenzar.</p>}</div>}
 
   {program&&<>
   <div style={panel}><h3 style={{marginTop:0}}>2. Premios</h3>
@@ -185,7 +186,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
    {summary&&<>
     <div style={{...grid,marginTop:16}}>{summaryCards(summary).map(c=><div key={c.key} style={{border:'1px solid #DDE5EC',borderRadius:8,padding:12}}>
       <div style={{fontSize:12,color:'#5B6B7A'}}>{c.label}</div><div style={{fontSize:22,fontWeight:600}}>{c.value}</div><div style={{fontSize:11,color:'#5B6B7A'}}>{c.hint}</div></div>)}</div>
-    <div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:16}}>
+    {isStaff&&<><div style={{display:'flex',gap:10,flexWrap:'wrap',marginTop:16}}>
      <button style={btn} onClick={publishKpis} disabled={busy}>Publicar en Operational KPIs</button></div>
     <h4>Asiento contable propuesto</h4>
     {posted?<p>Este mes ya tiene un asiento registrado.</p>
@@ -193,7 +194,7 @@ export default function TBSLoyalty({clientId,businessName='',accounts=[],onPostJ
      :!entry?<p>No hay cambio en el pasivo desde el último asiento ({money(lastPosted)}).</p>
      :<><table style={{fontSize:13,borderCollapse:'collapse'}}><tbody>{entry.lines.map((l,i)=><tr key={i}><td style={{padding:'3px 12px 3px 0'}}>{l.gl}</td><td style={{paddingRight:12}}>{l.desc}</td><td align="right" style={{paddingRight:12}}>{l.debit&&money(l.debit)}</td><td align="right">{l.credit&&money(l.credit)}</td></tr>)}</tbody></table>
        <p style={{fontSize:12,color:'#5B6B7A'}}>Pasivo actual {money(summary.liability_amount)} − último registrado {money(lastPosted)} = cambio {money(delta)}. Fecha {entry.date}.</p>
-       <button style={btn} onClick={postEntry} disabled={busy||!onPostJournalEntry}>Agregar a Journal Entries</button></>}
+       <button style={btn} onClick={postEntry} disabled={busy||!onPostJournalEntry}>Agregar a Journal Entries</button></>}</>}
    </>}
   </div></>}
  </div>;

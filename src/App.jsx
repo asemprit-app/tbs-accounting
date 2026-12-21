@@ -29,7 +29,7 @@ import {previousComparablePeriod} from './tbsExecutiveReportRules.js';
 import TBSMonthlyCloseOverview from './TBSMonthlyCloseOverview.jsx';
 import TBSClientRequests from './TBSClientRequests';
 import TBSClientPortal from './TBSClientPortal.jsx';
-import { CLIENT_ACCESS_PORTAL, CLIENT_ACCESS_OPERATIONS, isPortalOnlyProfile, portalOnlyNavItems } from './tbsClientAccess.js';
+import { CLIENT_ACCESS_PORTAL, CLIENT_ACCESS_OPERATIONS, CLIENT_ACCESS_INVOICING, CLIENT_ACCESS_LOYALTY, CLIENT_ACCESS_OPTIONS, normalizeClientAccessLevel, clientAccessTabs, clientAccessNavItems, canManageClientAccess } from './tbsClientAccess.js';
 import TBSCheckTemplatesAdmin from './TBSCheckTemplatesAdmin';
 import TBSStaffInvite from './TBSStaffInvite.jsx';
 import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.jsx';
@@ -775,8 +775,8 @@ function suggestGL(description, rules) {
   return hit ? { gl: hit.gl, mode: hit.mode } : { gl: '', mode: 'REVIEW' };
 }
 
-function diffSync(table, prevArr, nextArr, clientId) {
-  diffSyncByKey(table, 'id', prevArr, nextArr, clientId);
+function diffSync(table, prevArr, nextArr, clientId, onError) {
+  diffSyncByKey(table, 'id', prevArr, nextArr, clientId, onError);
 }
 
 function chunk(arr, size) {
@@ -785,7 +785,11 @@ function chunk(arr, size) {
   return out;
 }
 
-function diffSyncByKey(table, key, prevArr, nextArr, clientId) {
+function diffSyncByKey(table, key, prevArr, nextArr, clientId, onError) {
+  function write(query,action,expected){
+    const request=onError?query.select(key):query;
+    request.then(({data,error})=>{if(error||(onError&&(data||[]).length!==expected)){const failure=error||new Error('The change was not authorized or the row no longer exists.');console.error(table,action,failure);onError?.(failure);}}).catch(error=>{console.error(table,action,error);onError?.(error);});
+  }
   const prevMap = new Map(prevArr.map(x => [x[key], x]));
   const nextMap = new Map(nextArr.map(x => [x[key], x]));
   const toDelete = prevArr.filter(x => !nextMap.has(x[key])).map(x => x[key]);
@@ -793,16 +797,16 @@ function diffSyncByKey(table, key, prevArr, nextArr, clientId) {
   const toUpdate = nextArr.filter(x => prevMap.has(x[key]) && JSON.stringify(prevMap.get(x[key])) !== JSON.stringify(x));
   if (toDelete.length) {
     chunk(toDelete, 200).forEach(batch => {
-      supabase.from(table).delete().in(key, batch).then(({ error }) => error && console.error(table, 'delete', error));
+      write(supabase.from(table).delete().in(key, batch),'delete',batch.length);
     });
   }
   if (toInsert.length) {
     chunk(toInsert, 200).forEach(batch => {
-      supabase.from(table).insert(batch).then(({ error }) => error && console.error(table, 'insert', error));
+      write(supabase.from(table).insert(batch),'insert',batch.length);
     });
   }
   toUpdate.forEach(row => {
-    supabase.from(table).update(row).eq(key, row[key]).then(({ error }) => error && console.error(table, 'update', error));
+    write(supabase.from(table).update(row).eq(key, row[key]),'update',1);
   });
 }
 
@@ -916,6 +920,21 @@ export default function App() {
     })();
   }, [session]);
 
+  useEffect(()=>{
+    if(!session?.user?.id||profile?.role!=='client')return;
+    let active=true;
+    async function refreshClientPermissions(){
+      const {data,error}=await supabase.from('profiles').select('*').eq('id',session.user.id).maybeSingle();
+      if(!active||error)return;
+      if(!data||data.role!=='client'||!canSeeTbsClient(data.client_id,session.user.id)){await supabase.auth.signOut();return;}
+      setProfile(old=>old?.access_level===data.access_level&&old?.client_id===data.client_id?old:data);
+      setSelectedClientId(data.client_id);
+    }
+    const interval=window.setInterval(refreshClientPermissions,30000);
+    window.addEventListener('focus',refreshClientPermissions);
+    return()=>{active=false;window.clearInterval(interval);window.removeEventListener('focus',refreshClientPermissions);};
+  },[session?.user?.id,profile?.role]);
+
   async function handleLogin(e) {
     e.preventDefault();
     setAuthBusy(true); setAuthError('');
@@ -963,7 +982,7 @@ export default function App() {
 
   return (
     <Workspace
-      key={selectedClientId}
+      key={`${selectedClientId}:${profile.access_level||''}`}
       clientId={selectedClientId}
       isStaff={profile.role === 'staff'}
       isSupervisor={isSupervisor(profile)}
@@ -977,15 +996,23 @@ export default function App() {
       onLogout={handleLogout}
       userEmail={session.user.email}
       accessRole={profile.role}
-      portalOnly={isPortalOnlyProfile(profile)}
+      clientAccessLevel={normalizeClientAccessLevel(profile.access_level)}
+      canGrantClientAccess={canManageClientAccess(session.user,profile)&&canSeeTbsClient(selectedClientId,'client-external-account')}
     />
   );
 }
 
-function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, portalOnly = false }) {
+function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false }) {
   const portalLimited = accessRole !== 'staff';
+  const allowedTabs=clientAccessTabs(clientAccessLevel);
+  const canPayroll=isStaff||clientAccessLevel===CLIENT_ACCESS_OPERATIONS;
+  const canInvoicing=isStaff||clientAccessLevel===CLIENT_ACCESS_INVOICING;
+  const canLoyalty=isStaff||clientAccessLevel===CLIENT_ACCESS_LOYALTY;
+  const portalOnly=portalLimited&&clientAccessLevel===CLIENT_ACCESS_PORTAL;
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
+  const clientWriteFailed=useRef(false);
+  function reportClientWriteError(error){if(clientWriteFailed.current)return;clientWriteFailed.current=true;window.alert('No se pudo guardar el cambio: '+(error?.message||String(error))+'. Se recargarán los datos guardados.');window.location.reload();}
   const [kpiGuard,setKpiGuard]=useState({saving:false,dirty:false});
   const [tab, setTab] = useState(()=>{
     if(portalLimited)return 'client-portal';
@@ -1001,7 +1028,7 @@ function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId,
     if(kpiGuard.saving){window.alert('Espere a que termine la verificación del KPI antes de salir.');return false;}
     return !kpiGuard.dirty||window.confirm('Hay cambios de KPI sin guardar o verificar. ¿Desea descartarlos y salir?');
   }
-  function navigateTab(next){if(next===tab||canLeaveKpi())setTab(next);}
+  function navigateTab(next){if(portalLimited&&!allowedTabs.includes(next))return;if(next===tab||canLeaveKpi())setTab(next);}
   function switchClientGuarded(id){if(id===selectedClientId||canLeaveKpi())onSwitchClient(id);}
   function logoutGuarded(){if(canLeaveKpi())onLogout();}
   const [transactions, setTransactionsRaw] = useState([]);
@@ -1065,14 +1092,14 @@ async function fetchAllRows(table, clientId, orderCol) {
 
   useEffect(() => {
     (async () => {
-      if (portalOnly) {
+      if (portalLimited&&!canPayroll&&!canInvoicing) {
         const { data: cl, error: clErr } = await supabase.from('clients').select('name').eq('id', clientId).single();
         if (clErr) setLoadError(clErr.message);
         else setBusinessName(cl?.name || 'Business');
         setLoaded(true);
         return;
       }
-      if (portalLimited) {
+      if (portalLimited&&canPayroll) {
         const portalResults = await Promise.all([
           supabase.from('clients').select('name, sending_email, logo_data_uri, reply_to_email, invoice_language, business_phone, invoice_prefix, invoice_number_padding').eq('id', clientId).single(),
           supabase.from('employees').select('*').eq('client_id', clientId).order('name'),
@@ -1132,26 +1159,27 @@ async function fetchAllRows(table, clientId, orderCol) {
         return;
       }
 
+      const staffOnlyRows=fetcher=>isStaff?fetcher():Promise.resolve({data:[],error:null});
       const results = await Promise.all([
-        fetchAllRows('transactions', clientId, 'date'),
+        staffOnlyRows(()=>fetchAllRows('transactions', clientId, 'date')),
         fetchAllRows('invoices', clientId, 'date'),
         supabase.from('customers').select('*').eq('client_id', clientId),
-        supabase.from('accounts').select('*').eq('client_id', clientId).order('code'),
-        supabase.from('rules').select('*').eq('client_id', clientId),
-        fetchAllRows('journal_entries', clientId, 'date'),
-        supabase.from('reconciliations').select('*').eq('client_id', clientId).order('period_end'),
-        supabase.from('dismissed_suggestions').select('*').eq('client_id', clientId),
+        staffOnlyRows(()=>supabase.from('accounts').select('*').eq('client_id', clientId).order('code')),
+        staffOnlyRows(()=>supabase.from('rules').select('*').eq('client_id', clientId)),
+        staffOnlyRows(()=>fetchAllRows('journal_entries', clientId, 'date')),
+        staffOnlyRows(()=>supabase.from('reconciliations').select('*').eq('client_id', clientId).order('period_end')),
+        staffOnlyRows(()=>supabase.from('dismissed_suggestions').select('*').eq('client_id', clientId)),
         supabase.from('clients').select('name, sending_email, logo_data_uri, reply_to_email, invoice_language, business_phone, invoice_prefix, invoice_number_padding').eq('id', clientId).single(),
-        supabase.from('employees').select('*').eq('client_id', clientId).order('name'),
-        supabase.from('payroll_runs').select('*').eq('client_id', clientId).order('period_end'),
-        fetchAllRows('payroll_lines', clientId),
+        staffOnlyRows(()=>supabase.from('employees').select('*').eq('client_id', clientId).order('name')),
+        staffOnlyRows(()=>supabase.from('payroll_runs').select('*').eq('client_id', clientId).order('period_end')),
+        staffOnlyRows(()=>fetchAllRows('payroll_lines', clientId)),
         supabase.from('products').select('*').eq('client_id', clientId).order('name'),
-        supabase.from('services').select('*').eq('client_id', clientId).order('service_date'),
-        fetchAllRows('leave_entries', clientId, 'entry_date'),
-        fetchAllRows('leave_accrual_rules', clientId, 'effective_from'),
+        staffOnlyRows(()=>supabase.from('services').select('*').eq('client_id', clientId).order('service_date')),
+        staffOnlyRows(()=>fetchAllRows('leave_entries', clientId, 'entry_date')),
+        staffOnlyRows(()=>fetchAllRows('leave_accrual_rules', clientId, 'effective_from')),
       ]);
       const [t, i, c, a, r, j, rec, ds, cl, emp, pr, pl, prod, svc, leave, leaveRuleRows] = results;
-      const firstErr = [t, i, c, a, r, j, rec, ds, emp, pr, pl, prod, svc, leave, leaveRuleRows].find(x => x.error);
+      const firstErr = [t, i, c, a, r, j, rec, ds, cl, emp, pr, pl, prod, svc, leave, leaveRuleRows].find(x => x.error);
       if (firstErr) {
         setLoadError(firstErr.error.message);
       } else {
@@ -1272,7 +1300,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         synced_service_id: inv.syncServiceId || null,
         synced_at: inv.syncedAt || null,
       }));
-      diffSync('invoices', prevForDb, forDb, clientId);
+      diffSync('invoices', prevForDb, forDb, clientId, isStaff?undefined:reportClientWriteError);
       return next;
     });
   }, []);
@@ -1285,7 +1313,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         email: c.email || '',
         linked_client_id: c.linkedClientId || null,
       }));
-      diffSync('customers', toDb(prev), toDb(next), clientId);
+      diffSync('customers', toDb(prev), toDb(next), clientId, isStaff?undefined:reportClientWriteError);
       return next;
     });
   }, []);
@@ -1382,7 +1410,7 @@ async function fetchAllRows(table, clientId, orderCol) {
     setProductsRaw(prev => {
       const next = typeof updater === 'function' ? updater(prev) : updater;
       const toDb = arr => arr.map(p => ({ id: p.id, name: p.name, description: p.description || '', price: p.price, active: p.active !== false }));
-      diffSync('products', toDb(prev), toDb(next), clientId);
+      diffSync('products', toDb(prev), toDb(next), clientId, isStaff?undefined:reportClientWriteError);
       return next;
     });
   }, []);
@@ -1624,12 +1652,12 @@ async function fetchAllRows(table, clientId, orderCol) {
 
   return (
     <div style={{ display: 'flex', minHeight: '640px', fontFamily: 'system-ui, sans-serif', background: '#F4F6F8', color: '#1F2933' }}>
-      <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} portalLimited={portalLimited} portalOnly={portalOnly} clients={clients}
+      <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} portalLimited={portalLimited} clientAccessLevel={clientAccessLevel} canGrantClientAccess={canGrantClientAccess} clients={clients}
         selectedClientId={selectedClientId} onSwitchClient={switchClientGuarded} onAddClient={onAddClient} onEditClient={onEditClient} onDeleteClient={onDeleteClient} addClientBusy={addClientBusy} onLogout={logoutGuarded} userEmail={userEmail} businessName={businessName} />
       <div style={{ flex: 1, padding: '24px 28px', overflow: 'auto' }}>
         {portalLimited && !portalOnly && (
           <div style={{ background: '#EAF3DE', color: '#27500A', padding: '9px 12px', borderRadius: 8, marginBottom: 14, fontSize: 13 }}>
-            Client access: Mi negocio, Payroll, Services and Client Requests. Checks can be printed from saved Payroll or Service entries, keeping them in the corresponding register.
+            Client access: {CLIENT_ACCESS_OPTIONS.find(o=>o.value===clientAccessLevel)?.description}
           </div>
         )}
         {loadError && (
@@ -1641,7 +1669,7 @@ async function fetchAllRows(table, clientId, orderCol) {
           <div style={{ fontSize: 14, color: '#6B7280' }}>Loading data...</div>
         ) : (
         <>
-        {tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
+        {canPayroll && tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
         {tab === 'client-portal' && <TBSClientPortal clientId={selectedClientId} businessName={businessName} isStaff={isStaff} />}
         {isStaff && tab === 'monthly-close' && <TBSControlCenter clientId={selectedClientId} view="close" financialReportsRequired={clients.find(c=>c.id===selectedClientId)?.financial_reports_required!==false} />}
         {isSupervisor && tab === 'monthly-close-overview' && <TBSMonthlyCloseOverview clients={clients}
@@ -1655,7 +1683,7 @@ async function fetchAllRows(table, clientId, orderCol) {
           }}/>}
         {isSupervisor && tab === 'staff-access' && <TBSStaffInvite />}
         {isStaff && tab === 'operational-kpis' && <TBSOperationalKPIs clientId={selectedClientId} businessName={businessName} onPendingChange={setKpiGuard} />}
-        {isStaff && tab === 'loyalty' && <TBSLoyalty clientId={selectedClientId} businessName={businessName} accounts={accounts} newId={uid} onPostJournalEntry={je => setJournalEntries(prev => [...prev, je])} />}
+        {canLoyalty && tab === 'loyalty' && <TBSLoyalty clientId={selectedClientId} businessName={businessName} isStaff={isStaff} accounts={accounts} newId={uid} onPostJournalEntry={isStaff?je => setJournalEntries(prev => [...prev, je]):undefined} />}
         {isStaff && tab === 'tbs-review' && <TBSControlCenter clientId={selectedClientId} view="review" />}
         {isStaff && tab === 'check-templates' && <TBSCheckTemplatesAdmin clients={clients} selectedClientId={selectedClientId} onSwitchClient={onSwitchClient} />}
         {!portalLimited && tab === 'dashboard' && <Dashboard summary={summary} transactions={transactions} invoices={invoices} accounts={accounts} journalEntries={journalEntries} invoiceTotal={invoiceTotal} invoiceSubtotal={invoiceSubtotal} invoiceRevenueSubtotal={invoiceRevenueSubtotal} />}
@@ -1668,7 +1696,7 @@ async function fetchAllRows(table, clientId, orderCol) {
             pendingReviewIds={reconcilingVerified} setReconcilingVerified={setReconcilingVerified}
           />
         )}
-        {!portalLimited && tab === 'invoices' && (
+        {canInvoicing && tab === 'invoices' && (
           <InvoicesView
             invoiceSubtotal={invoiceSubtotal}
             invoiceRevenueSubtotal={invoiceRevenueSubtotal}
@@ -1686,19 +1714,19 @@ async function fetchAllRows(table, clientId, orderCol) {
             clients={clients} isStaff={isStaff}
           />
         )}
-        {!portalLimited && tab === 'products' && (
+        {canInvoicing && tab === 'products' && (
           <ProductsView products={products} setProducts={setProducts} invoices={invoices} />
         )}
         {isStaff && tab === 'retentions' && (
           <TBSRetentionsView clientId={clientId} businessName={businessName} services={services}
             employees={employees} payrollRuns={payrollRuns} payrollLines={payrollLines} />
         )}
-        {tab === 'services' && (
+        {canPayroll && tab === 'services' && (
           <ServicesView clientId={selectedClientId} services={services} setServices={setServices} employees={employees}
             businessName={businessName} logoDataUri={logoDataUri} sendingEmail={sendingEmail} replyToEmail={replyToEmail}
             accounts={accounts} journalEntries={journalEntries} setJournalEntries={setJournalEntries} canPostJournal={isStaff} />
         )}
-        {!portalLimited && tab === 'customers' && (
+        {canInvoicing && tab === 'customers' && (
           <CustomersView
             customers={customers} setCustomers={setCustomers}
             invoices={invoices} setInvoices={setInvoices} transactions={transactions} setTransactions={setTransactions}
@@ -1713,7 +1741,7 @@ async function fetchAllRows(table, clientId, orderCol) {
         {!portalLimited && tab === 'journal' && <JournalEntriesView journalEntries={journalEntries} setJournalEntries={setJournalEntries} confirmJournalImpact={confirmJournalImpact} accounts={accounts} />}
         {!portalLimited && tab === 'reconciliation' && <ReconciliationView reconciliations={reconciliations} setReconciliations={setReconciliations} transactions={transactions} setTransactions={setTransactions} confirmTransactionImpact={confirmTransactionImpact} accounts={accounts} journalEntries={journalEntries}
           reviewingId={reconcilingReviewId} setReviewingId={setReconcilingReviewId} verified={reconcilingVerified} setVerified={setReconcilingVerified} businessName={businessName} />}
-        {tab === 'payroll' && <PayrollView clientId={selectedClientId} employees={employees} setEmployees={setEmployees} payrollRuns={payrollRuns} setPayrollRuns={setPayrollRuns}
+        {canPayroll && tab === 'payroll' && <PayrollView clientId={selectedClientId} employees={employees} setEmployees={setEmployees} payrollRuns={payrollRuns} setPayrollRuns={setPayrollRuns}
           payrollLines={payrollLines} setPayrollLines={setPayrollLines} leaveEntries={leaveEntries} setLeaveEntries={setLeaveEntries}
           leaveRules={leaveRules} setLeaveRules={setLeaveRules}
           businessName={businessName} accounts={accounts}
@@ -1722,9 +1750,10 @@ async function fetchAllRows(table, clientId, orderCol) {
         </>
         )}
       </div>
-      {printInvoice && <InvoicePrintModal inv={printInvoice} total={invoiceTotal(printInvoice)} onClose={() => setPrintInvoice(null)} businessName={businessName} customers={customers} sendingEmail={sendingEmail} logoDataUri={logoDataUri} replyToEmail={replyToEmail} invoiceLanguage={invoiceLanguage} businessPhone={businessPhone} />}
-      {statementClient && (
+      {canInvoicing && printInvoice && <InvoicePrintModal isStaff={isStaff} inv={printInvoice} total={invoiceTotal(printInvoice)} onClose={() => setPrintInvoice(null)} businessName={businessName} customers={customers} sendingEmail={sendingEmail} logoDataUri={logoDataUri} replyToEmail={replyToEmail} invoiceLanguage={invoiceLanguage} businessPhone={businessPhone} />}
+      {canInvoicing && statementClient && (
         <CustomerStatementModal
+          isStaff={isStaff}
           statement={statementClient}
           customers={customers}
           invoices={invoices}
@@ -1739,7 +1768,7 @@ async function fetchAllRows(table, clientId, orderCol) {
   );
 }
 
-function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimited, portalOnly = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
+function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimited, clientAccessLevel = CLIENT_ACCESS_PORTAL, canGrantClientAccess = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState('');
   const [editingClient, setEditingClient] = useState(false);
@@ -1756,49 +1785,44 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
   const [accessMsg, setAccessMsg] = useState('');
   const [accessLevel, setAccessLevel] = useState(CLIENT_ACCESS_PORTAL);
 
-  async function createClientAccess() {
-    if (!accessEmail.trim() || !accessPassword) {
-      setAccessMsg('Enter an email and temporary password.');
-      return;
-    }
-    if (accessPassword.length < 8) {
-      setAccessMsg('Password must contain at least 8 characters.');
-      return;
-    }
-    setAccessBusy(true);
-    setAccessMsg('');
-    try {
-      const { data } = await supabase.auth.getSession();
-      const token = data?.session?.access_token;
-      if (!token) throw new Error('Your staff session is not available. Sign in again.');
-      const res = await fetch('/api/create-client-user', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ email: accessEmail.trim(), password: accessPassword, clientId: selectedClientId, accessLevel }),
-      });
-
-      const rawResponse = await res.text();
-      let payload = {};
-      try {
-        payload = rawResponse ? JSON.parse(rawResponse) : {};
-      } catch {
-        payload = {};
-      }
-
-      if (!res.ok) {
-        const detail = payload.error
-          || (rawResponse && rawResponse.length < 500 ? rawResponse : '')
-          || `Client access request failed (HTTP ${res.status}).`;
-        throw new Error(detail);
-      }
-
-      setAccessMsg(payload.mode === 'updated' ? 'Client access updated successfully.' : 'Client access created successfully.');
-      setAccessPassword('');
-    } catch (err) {
-      setAccessMsg(err.message || String(err));
-    } finally {
-      setAccessBusy(false);
-    }
+  const [accessUsers,setAccessUsers]=useState([]);
+  const [accessUserId,setAccessUserId]=useState('');
+  const [accessListBusy,setAccessListBusy]=useState(false);
+  async function accessRequest(body){
+    const {data}=await supabase.auth.getSession();
+    const token=data?.session?.access_token;
+    if(!token)throw new Error('Sign in again as the TBS owner.');
+    const res=await fetch('/api/create-client-user',{method:'POST',headers:{'Content-Type':'application/json',Authorization:`Bearer ${token}`},body:JSON.stringify({clientId:selectedClientId,...body})});
+    const payload=await res.json().catch(()=>({}));
+    if(!res.ok)throw new Error(payload.error||`Client access request failed (HTTP ${res.status}).`);
+    return payload;
+  }
+  async function loadAccessUsers(){
+    if(!canGrantClientAccess)return;
+    setAccessListBusy(true);
+    try{const payload=await accessRequest({action:'list'});setAccessUsers(payload.users||[]);}
+    catch(e){setAccessMsg(e.message||String(e));setAccessUsers([]);}
+    finally{setAccessListBusy(false);}
+  }
+  useEffect(()=>{if(showClientAccess&&canGrantClientAccess)loadAccessUsers();},[showClientAccess,selectedClientId,canGrantClientAccess]);
+  function selectAccessUser(value){
+    setAccessUserId(value);setAccessPassword('');setAccessMsg('');
+    const u=accessUsers.find(x=>x.id===value);
+    setAccessEmail(u?.email||'');setAccessLevel(normalizeClientAccessLevel(u?.accessLevel));
+  }
+  async function createClientAccess(){
+    if(!canGrantClientAccess)return;
+    if(!accessEmail.trim()){setAccessMsg('Enter the client email.');return;}
+    if(!accessUserId&&accessPassword.length<8){setAccessMsg('New users need a password of at least 8 characters.');return;}
+    if(accessPassword&&accessPassword.length<8){setAccessMsg('Password must contain at least 8 characters.');return;}
+    setAccessBusy(true);setAccessMsg('');
+    try{
+      const payload=await accessRequest({action:'save',email:accessEmail.trim(),password:accessPassword,accessLevel});
+      setAccessUserId(payload.userId);setAccessPassword('');
+      setAccessMsg(payload.mode==='updated'?'Client access updated successfully.':'Client access created successfully.');
+      await loadAccessUsers();
+    }catch(e){setAccessMsg(e.message||String(e));}
+    finally{setAccessBusy(false);}
   }
 
   function beginEditClient() {
@@ -1849,7 +1873,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     { id: 'customers', label: 'Customers', icon: Users },
     { id: 'reports', label: 'Reports', icon: BarChart3 },
     ...(isStaff ? [{ id: 'operational-kpis', label: 'Operational KPIs', icon: BarChart3 }] : []),
-    ...(isStaff ? [{ id: 'loyalty', label: 'Loyalty (TBLP)', icon: Gift }] : []),
+    { id: 'loyalty', label: 'Loyalty (TBLP)', icon: Gift },
     { id: 'accounts', label: 'Chart of Accounts', icon: BookOpen },
     { id: 'rules', label: 'Rules', icon: ListChecks },
     { id: 'journal', label: 'Journal Entries', icon: FileText },
@@ -1867,7 +1891,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     { id: 'client-requests', label: 'Client Requests', icon: FileText },
     { id: 'client-portal', label: isStaff ? 'Portal del cliente' : 'Mi negocio', icon: LayoutDashboard },
   ];
-  const items = portalOnly ? portalOnlyNavItems(allItems) : portalLimited ? allItems.filter(it => it.id === 'client-portal' || it.id === 'payroll' || it.id === 'services' || it.id === 'client-requests') : allItems;
+  const items = portalLimited ? clientAccessNavItems(allItems,clientAccessLevel) : allItems;
   return (
     <div style={{ width: 210, background: '#17365D', color: '#fff', padding: '20px 12px', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ fontWeight: 700, fontSize: 16, padding: '0 10px 12px' }}>{businessName || 'Accounting'}</div>
@@ -1890,29 +1914,30 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
               </button>
             </div>
           )}
-          {!addingClient && !editingClient && (
+          {canGrantClientAccess && !addingClient && !editingClient && (
             <div style={{ margin: '-8px 10px 16px' }}>
               <button onClick={() => { setShowClientAccess(v => !v); setAccessMsg(''); }} style={{ width: '100%', background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 11 }}>
                 Client Access
               </button>
             </div>
           )}
-          {showClientAccess && !addingClient && !editingClient && (
+          {canGrantClientAccess && showClientAccess && !addingClient && !editingClient && (
             <div style={{ margin: '0 10px 16px', padding: 9, background: 'rgba(255,255,255,0.10)', borderRadius: 6, display: 'flex', flexDirection: 'column', gap: 6 }}>
               <div style={{ fontSize: 11, fontWeight: 700 }}>Access for {clients.find(c => c.id === selectedClientId)?.name || 'selected client'}</div>
-              <input type="email" placeholder="Client email" value={accessEmail} onChange={e => setAccessEmail(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
-              <input type="password" placeholder="Temporary password (8+ chars)" value={accessPassword} onChange={e => setAccessPassword(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
-              <select aria-label="Client access type" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }}>
-                <option value={CLIENT_ACCESS_PORTAL}>Solo Mi negocio (dashboard)</option>
-                <option value={CLIENT_ACCESS_OPERATIONS}>Mi negocio + Payroll & Services</option>
-              </select>
-              <button onClick={createClientAccess} disabled={accessBusy} style={{ background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 5, padding: '6px 8px', cursor: accessBusy ? 'default' : 'pointer', fontSize: 11 }}>
-                {accessBusy ? 'Saving…' : 'Create / Update Access'}
+              <label style={{fontSize:11}}>Usuario del cliente<select aria-label="Existing client user" value={accessUserId} disabled={accessListBusy||accessBusy} onChange={e=>selectAccessUser(e.target.value)} style={{width:'100%',fontSize:12,borderRadius:5,border:'none',padding:'6px 7px',marginTop:4}}>
+                <option value="">{accessListBusy?'Cargando…':'Nuevo usuario'}</option>
+                {accessUsers.map(u=><option key={u.id} value={u.id}>{u.email}</option>)}
+              </select></label>
+              <input type="email" aria-label="Client email" placeholder="Client email" value={accessEmail} readOnly={!!accessUserId} onChange={e => setAccessEmail(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
+              <input type="password" aria-label="Password" placeholder={accessUserId?'New password (optional)':'Temporary password (8+ chars)'} value={accessPassword} onChange={e => setAccessPassword(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
+              <label style={{fontSize:11}}>Tipo de acceso<select aria-label="Client access type" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} style={{width:'100%',fontSize:12,borderRadius:5,border:'none',padding:'6px 7px',marginTop:4}}>
+                {CLIENT_ACCESS_OPTIONS.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+              </select></label>
+              <button onClick={createClientAccess} disabled={accessBusy||accessListBusy} style={{ background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 5, padding: '6px 8px', cursor: accessBusy ? 'default' : 'pointer', fontSize: 11 }}>
+                {accessBusy ? 'Saving…' : accessUserId?'Save Access':'Create Access'}
               </button>
               {accessMsg && <div style={{ fontSize: 10.5, lineHeight: 1.3, color: accessMsg.toLowerCase().includes('success') ? '#DFF7E8' : '#FFE3E3' }}>{accessMsg}</div>}
-              <div style={{ fontSize: 10, opacity: 0.78 }}>{accessLevel === CLIENT_ACCESS_PORTAL
-                ? 'The client signs in with this email and password and only sees Mi negocio: results from approved Monthly Closes.'
-                : 'The client signs in with this email and password and sees Mi negocio, Payroll, Services and Client Requests.'}</div>
+              <div style={{ fontSize: 10, opacity: 0.78 }}>{CLIENT_ACCESS_OPTIONS.find(o=>o.value===accessLevel)?.description}</div>
             </div>
           )}
 
@@ -5129,7 +5154,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     const body = encodeURIComponent(
       `Hi ${inv.client},\n\nHere's Invoice ${inv.number} for the amount of ${money(invoiceTotal(inv))}.\n\nIf you have any questions, feel free to reach out.\n\nThank you,\n\n${businessName}`
     );
-    const gmailUrl = `https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=${encodeURIComponent(email)}&su=${subject}&body=${body}&authuser=asemprit%40twelvestrategies.com`;
+    const gmailUrl = isStaff?`https://mail.google.com/mail/?view=cm&fs=1&tf=1&to=${encodeURIComponent(email)}&su=${subject}&body=${body}&authuser=asemprit%40twelvestrategies.com`:`mailto:${encodeURIComponent(email)}?subject=${subject}&body=${body}`;
     window.open(gmailUrl, '_blank');
   }
   function saveInvoice() {
@@ -5151,6 +5176,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     setShowForm(false);
   }
   function startEditInvoice(inv) {
+    if(!isStaff&&(Number(inv.paid||0)>0||(inv.payments||[]).length||inv.syncServiceId))return;
     setForm({ ...inv, lines: inv.lines.map(l => ({
       ...l,
       lineType: l.lineType || 'service',
@@ -5192,7 +5218,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
     setError('');
   }
   function removePaymentWhileEditing(payment) {
-    if (!editingId) return;
+    if (!isStaff||!editingId) return;
 
     if (!window.confirm(`Unapply this payment of ${money(payment.amount)} dated ${payment.date || '—'} from this invoice?\n\nThe bank transaction will NOT be deleted. After you click Update invoice, it will be available to match to another invoice.`)) return;
 
@@ -5225,7 +5251,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
 
     const finalForm = { ...form };
     const finalTotal = invoiceTotal(finalForm);
-    finalForm.status = (Number(finalForm.paid) || 0) >= finalTotal - 0.005
+    finalForm.status = !isStaff?'Pending':(Number(finalForm.paid) || 0) >= finalTotal - 0.005
       ? 'Paid'
       : (Number(finalForm.paid) || 0) > 0 ? 'Partial' : 'Pending';
 
@@ -5325,15 +5351,15 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
         <h2 style={{ margin: 0 }}>Invoices</h2>
         <div style={{ display: 'flex', gap: 8 }}>
-          <TestInvoiceEmailButton />
-          <button onClick={() => setShowSettings(s => !s)} style={iconBtn}>Invoice Settings</button>
+          {isStaff&&<><TestInvoiceEmailButton />
+          <button onClick={() => setShowSettings(s => !s)} style={iconBtn}>Invoice Settings</button></>}
           <button onClick={() => { if (showForm) { cancelInvoiceForm(); } else { setForm(blankInvoice()); setEditingId(null); setCopiedFromId(null); setRemovedInvoicePayments([]); setShowForm(true); } }} style={{ display: 'flex', alignItems: 'center', gap: 6, background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '8px 14px', cursor: 'pointer' }}>
             <Plus size={15} /> New invoice
           </button>
         </div>
       </div>
 
-      {showSettings && (
+      {isStaff && showSettings && (
         <InvoiceSettingsPanel businessName={businessName} sendingEmail={sendingEmail} logoDataUri={logoDataUri} replyToEmail={replyToEmail}
           invoiceLanguage={invoiceLanguage} businessPhone={businessPhone} invoicePrefix={invoicePrefix} invoiceNumberPadding={invoiceNumberPadding}
           onSave={onSaveInvoiceSettings} saving={savingInvoiceSettings} onClose={() => setShowSettings(false)} />
@@ -5483,7 +5509,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
                         <div style={{ color: '#6B7280', fontSize: 11 }}>{p.sourceGL ? `Deposit: ${p.sourceGL}` : 'No deposit account'}</div>
                       </div>
                       <div style={{ textAlign: 'right', fontWeight: 600 }}>{money(p.amount)}</div>
-                      <button type="button" onClick={() => removePaymentWhileEditing(p)} style={{ ...iconBtn, color: '#B00020' }}>Unapply / Remove Match</button>
+                      {isStaff&&<button type="button" onClick={() => removePaymentWhileEditing(p)} style={{ ...iconBtn, color: '#B00020' }}>Unapply / Remove Match</button>}
                     </div>
                   ))}
                   <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', borderTop: '1px solid #D8DCE1', fontSize: 12.5, fontWeight: 700 }}>
@@ -5616,7 +5642,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
 
       <Card>
         <div style={{fontSize:12,color:'#52647B',marginBottom:10}}>
-          The invoice Status and payment controls reflect today. The historical balance and Aging columns below use the selected Accounts Receivable Aging date ({agingAsOf}).
+          {isStaff?'The invoice Status and payment controls reflect today.':'Payments, reconciliation and editing of paid or closed-period invoices are managed by TBS.'} The historical balance and Aging columns use the selected Accounts Receivable Aging date ({agingAsOf}).
         </div>
         <div className="tbs-table-scroll" tabIndex={0}>
 <table style={{ width: '100%', fontSize: 14, borderCollapse: 'collapse' }}>
@@ -5675,7 +5701,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
                 <td style={{ padding: '6px 4px', display: 'flex', gap: 6 }}>
                   <button onClick={() => onPrint(inv)} style={{ ...iconBtn, display: 'flex', alignItems: 'center', gap: 6 }}><Printer size={14} /> PDF</button>
                   <button onClick={() => sendInvoiceEmail(inv)} style={iconBtn}>Email</button>
-                  <button onClick={() => startEditInvoice(inv)} style={iconBtn}>Edit</button>
+                  {(isStaff||(!Number(inv.paid||0)&&!(inv.payments||[]).length&&!inv.syncServiceId))&&<button onClick={() => startEditInvoice(inv)} style={iconBtn}>Edit</button>}
                   <button onClick={() => copyInvoice(inv)} style={iconBtn}>Copy</button>
                   {isStaff && businessName === 'Twelve Business Strategies' && customers.find(c => c.name === inv.client)?.linkedClientId && (
                     <button onClick={() => syncInvoiceToClientServices(inv)} disabled={syncingInvoiceId === inv.id} style={{ ...iconBtn, color: '#0F6E56', fontWeight: 600 }}>
@@ -5685,10 +5711,10 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
                   {isStaff && businessName === 'Twelve Business Strategies' && inv.syncServiceId && (
                     <span style={{ fontSize: 10.5, color: '#0F6E56', alignSelf: 'center' }}>✓ Services linked</span>
                   )}
-                  {inv.status !== 'Paid' && (
+                  {isStaff && inv.status !== 'Paid' && (
                     <button onClick={() => { setPayingId(inv.id); setEditingPaymentId(null); setPayAmount(''); setPayDate(todayStr()); setPayMethod(''); setPaySourceGL(''); setPayError(''); }} style={iconBtn}>Apply payment</button>
                   )}
-                  <button onClick={() => removeInvoice(inv)} style={iconBtn}><Trash2 size={14} /></button>
+                  {isStaff&&<button onClick={() => removeInvoice(inv)} style={iconBtn}><Trash2 size={14} /></button>}
                 </td>
               </tr>
             ))}
@@ -5788,7 +5814,7 @@ function InvoicesView({ invoices, setInvoices, customers, transactions, setTrans
   );
 }
 
-function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendingEmail, logoDataUri, replyToEmail, invoiceLanguage, businessPhone }) {
+function InvoicePrintModal({ isStaff=true, inv, total, onClose, businessName, customers, sendingEmail, logoDataUri, replyToEmail, invoiceLanguage, businessPhone }) {
   const lineAmount = l => (Number(l.qty) || 0) * (Number(l.rate) || 0);
   const subtotal = inv.lines.reduce((s, l) => s + lineAmount(l), 0);
   const reimbursableSubtotal = inv.lines.filter(l => (l.lineType || 'service') === 'reimbursable').reduce((s, l) => s + lineAmount(l), 0);
@@ -5867,9 +5893,9 @@ function InvoicePrintModal({ inv, total, onClose, businessName, customers, sendi
           <div style={{ fontWeight: 700, fontSize: 18 }}>Invoice {inv.number}</div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             {sendMsg && <span style={{ fontSize: 12, color: (sendMsg.startsWith('Sent') || sendMsg.startsWith('Accepted')) ? '#0F6E56' : '#B00020', maxWidth: 220 }}>{sendMsg}</span>}
-            <button onClick={handleSendInvoice} disabled={sending} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 12px', cursor: sending ? 'default' : 'pointer', fontSize: 13 }}>
+            {isStaff&&<button onClick={handleSendInvoice} disabled={sending} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '6px 12px', cursor: sending ? 'default' : 'pointer', fontSize: 13 }}>
               {sending ? 'Sending…' : 'Send Invoice'}
-            </button>
+            </button>}
             <button onClick={() => previewNativePdf(() => drawInvoiceEmailPdf(jsPDF, { inv, total, businessName, businessPhone, logoDataUri, labels: t }), `Invoice_${inv.number}.pdf`, setSendMsg)} style={{ ...iconBtn, display: 'flex', gap: 6 }}><Printer size={14} /> Save as PDF</button>
             <button onClick={onClose} style={iconBtn}><X size={14} /></button>
           </div>
@@ -6111,6 +6137,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
     const newName = editNameDraft.trim();
     if (!newName) { setEditingName(null); return; }
     const renamed = newName !== c.name;
+    if(!isStaff&&renamed&&invoices.some(inv=>inv.client===c.name)){window.alert('Ask TBS to rename a customer with existing invoices.');return;}
     if (customers.some(x => x.name === c.name)) {
       setCustomers(prev => prev.map(x => x.name === c.name ? { ...x, name: newName, email: editEmail.trim(), linkedClientId: editLinkedClientId || '' } : x));
     } else {
@@ -6289,7 +6316,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
                   {editingName === n ? (
                     <>
                       <td style={{ padding: '6px 4px' }}>
-                        <input style={{ width: 140 }} value={editNameDraft} onChange={e => setEditNameDraft(e.target.value)} />
+                        <input disabled={!isStaff&&invoices.some(inv=>inv.client===n)} style={{ width: 140 }} value={editNameDraft} onChange={e => setEditNameDraft(e.target.value)} />
                       </td>
                       <td style={{ padding: '6px 4px' }}>
                         <div style={{ display: 'flex', gap: 4 }}>
@@ -6328,9 +6355,9 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
                       <td style={{ padding: '6px 4px', fontWeight: (balances[n] || 0) > 0 ? 600 : 400 }}>{money(balances[n] || 0)}</td>
                       <td style={{ padding: '6px 4px', fontWeight: (credits[n]||0)>0?700:400,color:(credits[n]||0)>0?'#0F6E56':'inherit' }}>{money(credits[n]||0)}</td>
                       <td style={{ padding: '6px 4px', display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                        <button onClick={() => openStatement(n)} style={iconBtn}>Statement / Email</button>
+                        <button onClick={() => openStatement(n)} style={iconBtn}>{isStaff?'Statement / Email':'Statement / PDF'}</button>
                         <button onClick={() => startEditEmail({ name: n, email: c?.email, linkedClientId: c?.linkedClientId })} style={iconBtn}>Edit</button>
-                        <button onClick={() => removeCustomer({ name: n })} style={iconBtn}><Trash2 size={14} /></button>
+                        {(isStaff||!invoices.some(inv=>inv.client===n))&&<button onClick={() => removeCustomer({ name: n })} style={iconBtn}><Trash2 size={14} /></button>}
                       </td>
                     </>
                   )}
@@ -6359,7 +6386,7 @@ function CustomersView({ customers, setCustomers, invoices, setInvoices, transac
   );
 }
 
-function CustomerStatementModal({ statement, customers, invoices, invoiceTotal, onClose, businessName, sendingEmail, replyToEmail }) {
+function CustomerStatementModal({ isStaff=true, statement, customers, invoices, invoiceTotal, onClose, businessName, sendingEmail, replyToEmail }) {
   const client = typeof statement === 'string' ? statement : statement?.name;
   const from = typeof statement === 'object' && statement?.from ? statement.from : '1900-01-01';
   const to = typeof statement === 'object' && statement?.to ? statement.to : todayStr();
@@ -6504,9 +6531,9 @@ function CustomerStatementModal({ statement, customers, invoices, invoiceTotal, 
           </div>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             {sendMsg && <span style={{ fontSize: 11.5, color: sendMsg.startsWith('Statement sent') ? '#0F6E56' : '#B00020', maxWidth: 250 }}>{sendMsg}</span>}
-            <button onClick={handleSendStatement} disabled={sending} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '7px 12px', cursor: sending ? 'default' : 'pointer' }}>
+            {isStaff&&<button onClick={handleSendStatement} disabled={sending} style={{ background: '#17365D', color: '#fff', border: 'none', borderRadius: 6, padding: '7px 12px', cursor: sending ? 'default' : 'pointer' }}>
               {sending ? 'Sending…' : 'Send Statement'}
-            </button>
+            </button>}
             <button onClick={() => window.print()} style={{ ...iconBtn, display: 'flex', gap: 6 }}><Printer size={14} /> Print / PDF</button>
             <button onClick={onClose} style={iconBtn}><X size={14} /></button>
           </div>

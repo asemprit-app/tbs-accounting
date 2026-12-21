@@ -1,4 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
+import { canManageClientAccess, CLIENT_ACCESS_LEVELS, CLIENT_ACCESS_PORTAL, normalizeClientAccessLevel } from '../src/tbsClientAccess.js';
+import { canSeeTbsClient } from '../src/tbsPrivateClientAccess.js';
 
 function json(res, status, body) {
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -85,241 +87,90 @@ export default async function handler(req, res) {
     return json(res, 405, { error: 'Method not allowed.' });
   }
 
+  res.setHeader('Cache-Control', 'no-store');
   let stage = 'environment';
-
   try {
-    if (!supabaseUrl || !adminKey) {
-      return json(res, 500, {
-        error: 'Server is missing SUPABASE_URL/VITE_SUPABASE_URL or SUPABASE_SECRET_KEY/SUPABASE_SERVICE_ROLE_KEY.',
-        stage,
-      });
-    }
-
-    try {
-      new URL(supabaseUrl);
-    } catch {
-      return json(res, 500, {
-        error: 'SUPABASE_URL/VITE_SUPABASE_URL is not a valid URL.',
-        stage,
-      });
-    }
-
-    stage = 'staff-session';
-
-    const authHeader = req.headers.authorization || '';
-    const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
-    if (!token) return json(res, 401, { error: 'Missing staff access token.', stage });
-
-    let body = req.body || {};
-    if (typeof body === 'string') {
-      try { body = JSON.parse(body); } catch { body = {}; }
-    }
-
-    const { email, password, clientId } = body;
-    // 'portal' = Mi negocio only (default); 'admin' = Mi negocio + Payroll & Services.
-    const accessLevel = body.accessLevel === 'admin' ? 'admin' : 'portal';
-    if (!email || !password || !clientId) {
-      return json(res, 400, { error: 'Email, password and clientId are required.', stage: 'request-body' });
-    }
-
-    const normalizedEmail = String(email).trim().toLowerCase();
-    const simpleEmailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail);
-    if (!simpleEmailOk) {
-      return json(res, 400, { error: 'Enter a valid client email address.', stage: 'request-body' });
-    }
-
-    if (String(password).length < 8) {
-      return json(res, 400, { error: 'Password must contain at least 8 characters.', stage: 'request-body' });
-    }
-
-    stage = 'supabase-admin-client';
-
-    const admin = createClient(supabaseUrl, adminKey, {
-      auth: { persistSession: false, autoRefreshToken: false },
-    });
-
-    stage = 'verify-staff-user';
-
-    const { data: callerData, error: callerError } = await admin.auth.getUser(token);
-    if (callerError || !callerData?.user) {
-      return json(res, 401, {
-        error: 'Invalid staff session: ' + (callerError?.message || 'user not found'),
-        stage,
-      });
-    }
-
-    stage = 'verify-staff-profile';
-
-    const { data: callerProfile, error: callerProfileError } = await admin
-      .from('profiles')
-      .select('role')
-      .eq('id', callerData.user.id)
-      .maybeSingle();
-
-    if (callerProfileError) {
-      return json(res, 500, {
-        error: 'Could not read the staff profile: ' + callerProfileError.message,
-        stage,
-      });
-    }
-
-    if (callerProfile?.role !== 'staff') {
-      return json(res, 403, {
-        error: 'Only TBS staff can create client access.',
-        stage,
-      });
-    }
-
-    stage = 'target-client';
-
-    const { data: targetClient, error: clientError } = await admin
-      .from('clients')
-      .select('id,name')
-      .eq('id', clientId)
-      .maybeSingle();
-
-    if (clientError) {
-      return json(res, 500, {
-        error: 'Could not read the Client Workspace: ' + clientError.message,
-        stage,
-      });
-    }
-
-    if (!targetClient) {
-      return json(res, 404, { error: 'Client Workspace not found.', stage });
-    }
-
-    stage = 'find-auth-user';
-
-    const { data: listData, error: listError } = await admin.auth.admin.listUsers({
-      page: 1,
-      perPage: 1000,
-    });
-
-    if (listError) {
-      return json(res, 500, {
-        error: 'Supabase Auth could not list users. Verify the server admin key belongs to this same Supabase project: ' + listError.message,
-        stage,
-      });
-    }
-
-    let targetUser = (listData?.users || []).find(
-      u => (u.email || '').toLowerCase() === normalizedEmail
-    ) || null;
-
-    let mode = 'created';
-    let newlyCreated = false;
-
-    if (targetUser) {
-      stage = 'existing-profile-check';
-
-      const { data: existingProfile, error: existingProfileError } = await admin
-        .from('profiles')
-        .select('role,client_id')
-        .eq('id', targetUser.id)
-        .maybeSingle();
-
-      if (existingProfileError) {
-        return json(res, 500, {
-          error: 'Could not verify the existing user profile: ' + existingProfileError.message,
-          stage,
-        });
+    if (!supabaseUrl || !adminKey) return json(res,500,{error:'Client access is not configured.',stage});
+    const token=(String(req.headers?.authorization||'').match(/^Bearer\s+(\S+)$/i)||[])[1];
+    if(!token)return json(res,401,{error:'Sign in as the TBS owner.',stage});
+    const admin=createClient(supabaseUrl,adminKey,{auth:{persistSession:false,autoRefreshToken:false}});
+    stage='verify-owner';
+    const {data:callerData,error:callerError}=await admin.auth.getUser(token);
+    if(callerError||!callerData?.user)return json(res,401,{error:'Invalid or expired session.',stage});
+    const {data:callerProfile,error:callerProfileError}=await admin.from('profiles').select('role,access_level').eq('id',callerData.user.id).maybeSingle();
+    if(callerProfileError)return json(res,503,{error:'Could not verify access permissions.',stage});
+    if(!canManageClientAccess(callerData.user,callerProfile))return json(res,403,{error:'Only the authorized TBS owner can grant or edit client access.',stage});
+    stage='request-body';
+    let body=req.body||{};
+    if(typeof body==='string'){try{body=JSON.parse(body);}catch{return json(res,400,{error:'Invalid request.',stage});}}
+    const {clientId}=body;
+    if(!/^[0-9a-f-]{36}$/i.test(String(clientId||'')))return json(res,400,{error:'Select a valid client.',stage});
+    if(!canSeeTbsClient(clientId,'client-external-account'))return json(res,403,{error:'This private workspace cannot be shared with client accounts.',stage});
+    stage='target-client';
+    const {data:targetClient,error:clientError}=await admin.from('clients').select('id,name').eq('id',clientId).maybeSingle();
+    if(clientError)return json(res,503,{error:'Could not verify the client workspace.',stage});
+    if(!targetClient)return json(res,404,{error:'Client workspace not found.',stage});
+    if(body.action==='list'){
+      const {data:profiles,error}=await admin.from('profiles').select('id,access_level').eq('client_id',clientId).eq('role','client');
+      if(error)return json(res,503,{error:'Could not retrieve client users.',stage});
+      const users=[];
+      for(const p of profiles||[]){
+        const u=await admin.auth.admin.getUserById(p.id);
+        if(u.error)return json(res,503,{error:'Could not verify an existing client user.',stage});
+        if(u.data?.user?.email)users.push({id:p.id,email:u.data.user.email,accessLevel:normalizeClientAccessLevel(p.access_level)});
       }
-
-      if (existingProfile?.role === 'staff') {
-        return json(res, 409, {
-          error: 'That email belongs to a staff account and cannot be converted to client access.',
-          stage,
-        });
-      }
-
-      stage = 'update-auth-user';
-
-      const { error: updateAuthError } = await admin.auth.admin.updateUserById(
-        targetUser.id,
-        { password, email_confirm: true }
-      );
-
-      if (updateAuthError) {
-        return json(res, 400, {
-          error: 'Supabase Auth could not update this user: ' + updateAuthError.message,
-          stage,
-        });
-      }
-
-      mode = 'updated';
-    } else {
-      stage = 'create-auth-user';
-
-      const { data: created, error: createError } = await admin.auth.admin.createUser({
-        email: normalizedEmail,
-        password,
-        email_confirm: true,
-      });
-
-      if (createError || !created?.user) {
-        return json(res, 400, {
-          error: 'Supabase Auth could not create the user: ' + (createError?.message || 'Unknown create-user error.'),
-          stage,
-        });
-      }
-
-      targetUser = created.user;
-      newlyCreated = true;
+      users.sort((a,b)=>a.email.localeCompare(b.email));
+      return json(res,200,{ok:true,users});
     }
-
-    stage = 'link-profile';
-
-    const { error: profileError } = await admin.from('profiles').upsert({
-      id: targetUser.id,
-      role: 'client',
-      client_id: clientId,
-      access_level: accessLevel,
-    }, { onConflict: 'id' });
-
-    if (profileError) {
-      if (newlyCreated) {
-        try {
-          await admin.auth.admin.deleteUser(targetUser.id);
-        } catch {
-          // Best-effort cleanup.
-        }
-      }
-
-      return json(res, 400, {
-        error: 'The Auth user was created, but the client profile could not be linked: ' + profileError.message,
-        stage,
-      });
+    if(body.action&&body.action!=='save')return json(res,400,{error:'Invalid action.',stage});
+    const normalizedEmail=String(body.email||'').trim().toLowerCase();
+    const password=String(body.password||'');
+    const accessLevel=body.accessLevel??CLIENT_ACCESS_PORTAL;
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail))return json(res,400,{error:'Enter a valid client email.',stage});
+    if(!CLIENT_ACCESS_LEVELS.includes(accessLevel))return json(res,400,{error:'Select a valid access type.',stage});
+    if(password&&password.length<8)return json(res,400,{error:'Password must contain at least 8 characters.',stage});
+    stage='find-auth-user';
+    let targetUser=null;
+    // The list API is paginated. Never create a duplicate just because a user was on a later page.
+    for(let page=1;page<=100;page++){
+      const {data,error}=await admin.auth.admin.listUsers({page,perPage:1000});
+      if(error)return json(res,503,{error:'Could not inspect existing users.',stage});
+      const users=data?.users||[];
+      targetUser=users.find(u=>String(u.email||'').toLowerCase()===normalizedEmail)||null;
+      if(targetUser||users.length<1000)break;
+      if(page===100)return json(res,503,{error:'Could not finish verifying existing users.',stage});
     }
-
-    stage = 'verify-profile-link';
-
-    const { data: linkedProfile, error: verifyProfileError } = await admin
-      .from('profiles')
-      .select('id,role,client_id')
-      .eq('id', targetUser.id)
-      .maybeSingle();
-
-    if (verifyProfileError || !linkedProfile || linkedProfile.role !== 'client' || linkedProfile.client_id !== clientId) {
-      return json(res, 500, {
-        error: 'The user was saved, but the Client Workspace link could not be verified.',
-        stage,
-      });
+    let newlyCreated=false;
+    if(targetUser){
+      stage='verify-existing-profile';
+      const {data:profile,error}=await admin.from('profiles').select('role,client_id').eq('id',targetUser.id).maybeSingle();
+      if(error)return json(res,503,{error:'Could not verify the existing account.',stage});
+      if(profile?.role==='staff')return json(res,409,{error:'That email belongs to a staff account.',stage});
+      if(profile?.client_id&&profile.client_id!==clientId)return json(res,409,{error:'That account is already linked to another client. No changes were made.',stage});
+      if(!profile&&!password)return json(res,400,{error:'A password is required to link an unassigned account.',stage});
+    }else{
+      if(!password)return json(res,400,{error:'A password is required for a new client user.',stage});
+      stage='create-auth-user';
+      const {data,error}=await admin.auth.admin.createUser({email:normalizedEmail,password,email_confirm:true});
+      if(error||!data?.user)return json(res,400,{error:error?.message||'Could not create the user.',stage});
+      targetUser=data.user;newlyCreated=true;
     }
-
-    return json(res, 200, {
-      ok: true,
-      mode,
-      userId: targetUser.id,
-      email: normalizedEmail,
-      clientId,
-      clientName: targetClient.name,
-      accessLevel,
-    });
-  } catch (err) {
-    return json(res, 500, {
-      error: `Unexpected server error at ${stage}: ${safeErrorMessage(err)}`,
-      stage,
-    });
-  }
+    stage='link-profile';
+    const {error:profileError}=await admin.from('profiles').upsert({
+      id:targetUser.id,role:'client',client_id:clientId,access_level: accessLevel,
+    },{onConflict:'id'});
+    if(profileError){
+      if(newlyCreated){try{await admin.auth.admin.deleteUser(targetUser.id);}catch{}}
+      return json(res,400,{error:'Could not save client access: '+profileError.message,stage});
+    }
+    stage='verify-profile-link';
+    const {data:linked,error:verifyError}=await admin.from('profiles').select('id,role,client_id,access_level').eq('id',targetUser.id).maybeSingle();
+    if(verifyError||linked?.role!=='client'||linked?.client_id!==clientId||linked?.access_level!==accessLevel)return json(res,500,{error:'Access was written but could not be verified.',stage});
+    if(!newlyCreated&&password){
+      stage='update-password';
+      const {error}=await admin.auth.admin.updateUserById(targetUser.id,{password,email_confirm:true});
+      if(error)return json(res,400,{error:'Access was saved, but the password could not be updated: '+error.message,stage});
+    }
+    return json(res,200,{ok:true,mode:newlyCreated?'created':'updated',userId:targetUser.id,email:normalizedEmail,clientId,clientName:targetClient.name,accessLevel});
+  }catch(err){return json(res,500,{error:'Client access error at '+stage+': '+safeErrorMessage(err),stage});}
 }
