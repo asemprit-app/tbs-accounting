@@ -62,11 +62,11 @@ test('Benchmark RPC only returns aggregates for 5+ peers with monthly reports',(
 
 import {isPortalOnlyProfile,portalOnlyNavItems,approvedPortalRows,normalizeClientAccessLevel} from '../src/tbsClientAccess.js';
 
-test('Portal-only clients see only Mi negocio',()=>{
+test('Portal-only clients see Mi negocio and default Client Requests',()=>{
  assert.equal(isPortalOnlyProfile({role:'client',access_level:'portal'}),true);
  assert.equal(isPortalOnlyProfile({role:'client',access_level:'admin'}),false);
  assert.equal(isPortalOnlyProfile({role:'staff',access_level:'portal'}),false);
- assert.deepEqual(portalOnlyNavItems([{id:'payroll'},{id:'client-portal'},{id:'services'}]).map(i=>i.id),['client-portal']);
+ assert.deepEqual(portalOnlyNavItems([{id:'payroll'},{id:'client-portal'},{id:'services'},{id:'client-requests'}]).map(i=>i.id),['client-portal','client-requests']);
  assert.equal(normalizeClientAccessLevel('admin'),'admin');
  assert.equal(normalizeClientAccessLevel(undefined),'portal');
 });

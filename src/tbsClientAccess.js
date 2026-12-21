@@ -8,9 +8,9 @@ export const CLIENT_ACCESS_INVOICING='invoicing';
 export const CLIENT_ACCESS_LOYALTY='loyalty';
 export const CLIENT_ACCESS_OPTIONS=Object.freeze([
  {value:CLIENT_ACCESS_OPERATIONS,label:'Payroll & Services',description:'Mi negocio, Payroll, Services y Client Requests.'},
- {value:CLIENT_ACCESS_INVOICING,label:'Invoices / Customers / Products & Services',description:'Mi negocio, facturas, clientes y catálogo de productos y servicios.'},
- {value:CLIENT_ACCESS_LOYALTY,label:'Loyalty (TBLP)',description:'Mi negocio y programa de lealtad: miembros, premios, QR, cajas e indicadores.'},
- {value:CLIENT_ACCESS_PORTAL,label:'Solo Mi negocio',description:'Únicamente el portal con resultados aprobados.'},
+ {value:CLIENT_ACCESS_INVOICING,label:'Invoices / Customers / Products & Services',description:'Mi negocio, Client Requests, facturas, clientes y catálogo de productos y servicios.'},
+ {value:CLIENT_ACCESS_LOYALTY,label:'Loyalty (TBLP)',description:'Mi negocio, Client Requests y programa de lealtad: miembros, premios, QR, cajas e indicadores.'},
+ {value:CLIENT_ACCESS_PORTAL,label:'Solo Mi negocio',description:'Portal con resultados aprobados y Client Requests (incluido en todos los accesos).'},
 ]);
 export const CLIENT_ACCESS_LEVELS=Object.freeze(CLIENT_ACCESS_OPTIONS.map(o=>o.value));
 export function normalizeClientAccessLevel(value){
@@ -25,13 +25,13 @@ export function isPortalOnlyProfile(profile){
 export function clientAccessTabs(level){
  switch(normalizeClientAccessLevel(level)){
   case CLIENT_ACCESS_OPERATIONS:return ['client-portal','payroll','services','client-requests'];
-  case CLIENT_ACCESS_INVOICING:return ['client-portal','invoices','customers','products'];
-  case CLIENT_ACCESS_LOYALTY:return ['client-portal','loyalty'];
-  default:return ['client-portal'];
+  case CLIENT_ACCESS_INVOICING:return ['client-portal','invoices','customers','products','client-requests'];
+  case CLIENT_ACCESS_LOYALTY:return ['client-portal','loyalty','client-requests'];
+  default:return ['client-portal','client-requests'];
  }
 }
 export function portalOnlyNavItems(items){
- return (Array.isArray(items)?items:[]).filter(it=>it?.id==='client-portal');
+ return (Array.isArray(items)?items:[]).filter(it=>['client-portal','client-requests'].includes(it?.id));
 }
 export function clientAccessNavItems(items,level){
  const allowed=new Set(clientAccessTabs(level));

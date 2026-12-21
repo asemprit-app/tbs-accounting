@@ -7,6 +7,7 @@ const input={padding:9,border:'1px solid #cbd5e1',borderRadius:6,maxWidth:'100%'
 const unwrap=r=>{if(r.error)throw r.error;return r.data};
 const closed=s=>['COMPLETED','CANCELLED'].includes(s);
 export default function TBSClientRequests({clientId,isStaff=false}){
+ const [recipient,setRecipient]=useState({loading:true});
  const [requests,setRequests]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]);
  const [title,setTitle]=useState(''),[details,setDetails]=useState(''),[dueDate,setDueDate]=useState(''),[reply,setReply]=useState('');
  const [files,setFiles]=useState([]),[fileToUpload,setFileToUpload]=useState(null);
@@ -19,6 +20,22 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   setLoading(false);
  }
  useEffect(()=>{setSelected(null);setMessages([]);setError('');load()},[clientId]);
+ async function requestEmailApi(body){
+  const {data:auth,error:authError}=await supabase.auth.getSession();
+  if(authError||!auth?.session?.access_token)throw Error('Staff session expired. Please sign in again.');
+  const response=await fetch('/api/send-client-request',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify(body)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok||!result.success)throw Error(result.error||'Email provider unavailable');
+  return result;
+ }
+ useEffect(()=>{
+  if(!isStaff||!clientId)return;
+  let active=true;
+  setRecipient({loading:true});
+  requestEmailApi({action:'preview',clientId}).then(result=>{if(active)setRecipient(result)})
+   .catch(e=>{if(active)setRecipient({message:e.message||String(e)})});
+  return ()=>{active=false};
+ },[isStaff,clientId]);
  useEffect(()=>{if(!selected){setFiles([]);return}let active=true;supabase.from('tbs_request_files').select('*').eq('request_id',selected.id).order('created_at',{ascending:false}).then(({data,error})=>{if(active){if(error)setError(error.message);else setFiles(data||[])}});return()=>{active=false}},[selected?.id]);
  useEffect(()=>{if(!selected){setMessages([]);return}let active=true;supabase.from('tbs_request_messages').select('*').eq('request_id',selected.id).order('created_at',{ascending:true}).then(({data,error})=>{if(active){if(error)setError(error.message);else setMessages(data||[])}});return()=>{active=false}},[selected?.id]);
  async function run(fn){
@@ -26,13 +43,8 @@ export default function TBSClientRequests({clientId,isStaff=false}){
   try{const outcome=await fn();await load();setNotice(typeof outcome==='string'?outcome:'Saved successfully.')}catch(e){setError(e.message||String(e))}finally{setBusy(false)}
  }
  async function notifyRequest(requestId){
-  const {data:auth,error:authError}=await supabase.auth.getSession();
-  if(authError||!auth?.session?.access_token)throw Error('Staff session expired. Please sign in again.');
-  const response=await fetch('/api/send-client-request',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+auth.session.access_token},body:JSON.stringify({requestId})});
-  const result=await response.json().catch(()=>({}));
-  if(!response.ok||!result.success)throw Error(result.error||'Email provider unavailable');
-  const count=result.accepted+' of '+result.attempted+' recipient(s)';
-  return result.accepted<result.attempted?'Email notification partially accepted ('+count+'). Some recipients could not be notified.':'Notification email accepted for delivery ('+count+').';
+  const result=await requestEmailApi({requestId});
+  return 'Notification email accepted for delivery to '+result.recipient+'.';
  }
  async function resendNotification(){
   if(!isStaff||!selected||closed(selected.status)||busy)return;
@@ -101,15 +113,18 @@ export default function TBSClientRequests({clientId,isStaff=false}){
  const visible=requests.filter(r=>statusFilter==='ALL'||(statusFilter==='OPEN'?!closed(r.status):r.status===statusFilter));
  return <section style={{maxWidth:1050}}>
   <h2>{isStaff?'TBS Client Requests':'Document & Information Requests'}</h2>
-  <p style={{color:'#64748b',fontSize:13}}>Requests, messages and private documents are stored in TBS. When staff creates a request, an email notification is sent to the client's registered portal email; actual delivery depends on the email provider.</p>
+  <p style={{color:'#64748b',fontSize:13}}>Requests, messages and private documents are stored in TBS. When staff creates a request, the requested information and due date are emailed to the client's registered contact, even without a TBS Engine account. Actual delivery depends on the email provider.</p>
   {error&&<div role="alert" style={{...panel,color:'#b91c1c'}}>{error}</div>}
   {notice&&<p role="status" style={{color:/not accepted|partially accepted/.test(notice)?'#92400e':'#166534'}}>{notice}</p>}
   {isStaff&&<div style={panel}><h3>New client request</h3>
+   <div style={{fontSize:13,marginBottom:12,padding:10,borderRadius:6,background:recipient.email?'#F0F6FB':'#FFF8E8',color:recipient.email?'#17365D':'#854D0E'}}>
+    {recipient.loading?'Checking registered contact…':recipient.email?<><strong>Email recipient:</strong> {recipient.email} <span style={{color:'#64748B'}}>· {recipient.source}</span></>:recipient.message||'No client contact email is registered.'}
+   </div>
    <div style={{display:'grid',gap:9,maxWidth:640}}>
     <input style={input} maxLength={180} placeholder="Requested document or information" value={title} onChange={e=>setTitle(e.target.value)}/>
     <textarea style={input} rows={3} placeholder="Instructions for the client" value={details} onChange={e=>setDetails(e.target.value)}/>
     <label style={{fontSize:13}}>Due date <input type="date" style={{...input,marginLeft:10}} value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
-    <div><button style={btn} disabled={busy||!title.trim()} onClick={createRequest}>Send request</button></div>
+    <div><button style={btn} disabled={busy||!title.trim()||recipient.loading} onClick={createRequest}>Send request</button></div>
    </div>
   </div>}
   <div style={panel}><div style={{display:'flex',alignItems:'center',gap:12,flexWrap:'wrap'}}>

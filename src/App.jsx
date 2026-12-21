@@ -1669,7 +1669,7 @@ async function fetchAllRows(table, clientId, orderCol) {
           <div style={{ fontSize: 14, color: '#6B7280' }}>Loading data...</div>
         ) : (
         <>
-        {canPayroll && tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
+        {(isStaff||allowedTabs.includes('client-requests')) && tab === 'client-requests' && <TBSClientRequests clientId={selectedClientId} isStaff={isStaff} />}
         {tab === 'client-portal' && <TBSClientPortal clientId={selectedClientId} businessName={businessName} isStaff={isStaff} />}
         {isStaff && tab === 'monthly-close' && <TBSControlCenter clientId={selectedClientId} view="close" financialReportsRequired={clients.find(c=>c.id===selectedClientId)?.financial_reports_required!==false} />}
         {isSupervisor && tab === 'monthly-close-overview' && <TBSMonthlyCloseOverview clients={clients}

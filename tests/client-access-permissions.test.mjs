@@ -7,9 +7,9 @@ test('four client access levels are distinct and unknown levels fail closed',()=
  assert.deepEqual(CLIENT_ACCESS_LEVELS,['admin','invoicing','loyalty','portal']);
  assert.equal(CLIENT_ACCESS_OPTIONS.length,4);
  assert.deepEqual(clientAccessTabs('admin'),['client-portal','payroll','services','client-requests']);
- assert.deepEqual(clientAccessTabs('invoicing'),['client-portal','invoices','customers','products']);
- assert.deepEqual(clientAccessTabs('loyalty'),['client-portal','loyalty']);
- assert.deepEqual(clientAccessTabs('portal'),['client-portal']);
+ assert.deepEqual(clientAccessTabs('invoicing'),['client-portal','invoices','customers','products','client-requests']);
+ assert.deepEqual(clientAccessTabs('loyalty'),['client-portal','loyalty','client-requests']);
+ assert.deepEqual(clientAccessTabs('portal'),['client-portal','client-requests']);
  assert.equal(normalizeClientAccessLevel('supervisor'),'portal');
  for(const level of CLIENT_ACCESS_LEVELS){
   const tabs=clientAccessNavItems(['client-portal','payroll','services','client-requests','invoices','customers','products','loyalty','transactions','reports','staff-access'].map(id=>({id})),level).map(x=>x.id);
@@ -49,4 +49,12 @@ test('module boundaries are enforced by restrictive RLS, not only navigation',()
  assert.match(app,/clientAccessNavItems\(allItems,clientAccessLevel\)/);
  assert.match(app,/canInvoicing && tab === 'invoices'/);
  assert.match(app,/canLoyalty && tab === 'loyalty'/);
+});
+
+test('default Client Requests scope is limited to the existing own-client portal access',()=>{
+ const sql=readFileSync(new URL('../supabase/migrations/20261221052547_client_requests_default_access.sql',import.meta.url),'utf8');
+ assert.match(sql,/alter policy tbs_client_module_guard on public\.tbs_client_requests/);
+ assert.match(sql,/using \(tbs_access\.module_allowed\(client_id,'portal'\)\)/);
+ assert.match(sql,/with check \(tbs_access\.module_allowed\(client_id,'portal'\)\)/);
+ assert.doesNotMatch(sql,/alter table public\.profiles/);
 });

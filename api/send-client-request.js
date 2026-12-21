@@ -1,9 +1,57 @@
 // Secure, staff-only notification for an existing Client Request.
 // Both ordinary TBS staff and the CFO (staff supervisor) can send notifications.
 // The caller must be able to read the request under their own RLS permissions.
-// No confidential request content or attachments leave the portal.
+// Email includes the client-facing request instructions, never private uploaded documents.
 import {createClient} from '@supabase/supabase-js';
-import {CLIENT_ACCESS_OPERATIONS} from '../src/tbsClientAccess.js';
+import {PRIVATE_TBS_CLIENT_ID} from '../src/tbsPrivateClientAccess.js';
+import {resolveExecutiveClientRecipient} from '../src/tbsExecutiveClientRecipient.js';
+import {validRecipientEmail} from '../src/tbsExecutiveEmail.js';
+
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const recipientFailure={
+ missing:'No client contact email is registered. Update the linked customer email in the TBS directory; no portal account is required.',
+ invalid:'The registered client contact email is invalid. Correct it in the TBS directory.',
+ ambiguous:'More than one client contact email is registered. Confirm one contact email in the TBS directory before sending.'
+};
+async function resolveRequestContact(admin,clientId){
+ // The staff member's access to the target client has already been verified.
+ // Read only the linked customer's contact from the private TBS directory.
+ // Neither a client workspace's sending_email nor browser input is a recipient.
+ const {data:directory,error}=await admin.from('customers').select('linked_client_id,email')
+  .eq('client_id',PRIVATE_TBS_CLIENT_ID).eq('linked_client_id',clientId).limit(100);
+ if(error)throw Error('Could not retrieve the client contact.');
+ const contact=resolveExecutiveClientRecipient(directory,clientId);
+ if(contact.status==='found')return {...contact,source:'TBS customer directory'};
+ if(contact.status!=='missing')return contact;
+ // Fallback to a unique confirmed account regardless of Client Access level.
+ const {data:profiles,error:profileError}=await admin.from('profiles').select('id')
+  .eq('client_id',clientId).eq('role','client').limit(100);
+ if(profileError)throw Error('Could not retrieve assigned client accounts.');
+ const addresses=[];
+ for(const p of profiles||[]){
+  const {data,error}=await admin.auth.admin.getUserById(p.id);
+  if(error)throw Error('Could not verify a linked client email.');
+  if(data?.user?.email_confirmed_at&&validRecipientEmail(data.user.email))addresses.push(data.user.email.trim().toLowerCase());
+ }
+ const distinct=[...new Set(addresses)];
+ if(distinct.length===1)return {email:distinct[0],status:'found',source:'Verified client account'};
+ return {email:'',status:distinct.length?'ambiguous':'missing'};
+}
+export function clientRequestEmail(request){
+ const title=String(request.title||'Información solicitada').trim();
+ const details=String(request.details||'').trim();
+ const dueDate=String(request.due_date||'');
+ const due=/^\d{4}-\d{2}-\d{2}$/.test(dueDate)?dueDate.split('-').reverse().join('/'):'Sin fecha específica';
+ return {
+  subject:'TBS | Solicitud de información',
+  text:['Estimado/a cliente:', 'Twelve Business Strategies LLC solicita la siguiente información:', 
+   'Solicitud: '+title, ...(details?['Instrucciones: '+details]:[]), 'Fecha límite: '+due,
+   'Puede responder directamente a este correo para coordinar la entrega de la información. No necesita tener acceso a TBS Engine.',
+   'Si ya tiene un usuario autorizado en TBS Engine, también puede responder y cargar documentos de forma privada en Client Requests: https://tbs-accounting.vercel.app/',
+   'Por seguridad, no envíe contraseñas ni datos sensibles sin acordar un medio seguro.',
+   'Gracias por su colaboración.\nTwelve Business Strategies LLC\nadmin@twelvestrategies.com'].join('\n\n')
+ };
+}
 
 const reply=(res,status,body)=>res.status(status).json(body);
 export function clientRequestBearer(header){
@@ -17,9 +65,10 @@ export function createClientRequestHandler({createSupabaseClient=createClient,fe
   if(!token)return reply(res,401,{error:'Staff login required. Please sign in again.'});
   let body=req.body||{};
   if(typeof body==='string'){try{body=JSON.parse(body);}catch{return reply(res,400,{error:'Invalid request.'});}}
-  const {requestId}=body||{};
-  if(typeof requestId!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))
-    return reply(res,400,{error:'Valid request ID required.'});
+  const {requestId,clientId,action='send'}=body||{};
+  if(!['send','preview'].includes(action))return reply(res,400,{error:'Invalid action.'});
+  if(action==='preview'?!uuid.test(String(clientId||'')):!uuid.test(String(requestId||'')))
+    return reply(res,400,{error:action==='preview'?'Valid client ID required.':'Valid request ID required.'});
   const url=env.SUPABASE_URL||env.VITE_SUPABASE_URL;
   const key=env.SUPABASE_SECRET_KEY||env.SUPABASE_SERVICE_ROLE_KEY;
   const publicKey=env.SUPABASE_PUBLISHABLE_KEY||env.SUPABASE_ANON_KEY||env.VITE_SUPABASE_ANON_KEY;
@@ -37,39 +86,28 @@ export function createClientRequestHandler({createSupabaseClient=createClient,fe
     // The service credential must NOT be used for this read: otherwise a staff
     // user could notify a client in a restricted workspace by guessing an ID.
     const scoped=createSupabaseClient(url,publicKey,{auth:authOptions,global:{headers:{Authorization:'Bearer '+token}}});
-    const {data:request,error:requestError}=await scoped.from('tbs_client_requests').select('id,client_id,status').eq('id',requestId).maybeSingle();
+    if(action==='preview'){
+      const {data:client,error}=await scoped.from('clients').select('id').eq('id',clientId).maybeSingle();
+      if(error)return reply(res,503,{error:'Could not verify client access.'});
+      if(!client)return reply(res,404,{error:'Client not found or access denied.'});
+      const contact=await resolveRequestContact(admin,client.id);
+      return reply(res,200,{success:true,...contact,message:recipientFailure[contact.status]||''});
+    }
+    const {data:request,error:requestError}=await scoped.from('tbs_client_requests').select('id,client_id,status,title,details,due_date').eq('id',requestId).maybeSingle();
     if(requestError)return reply(res,503,{error:'Could not verify request access.'});
     if(!request)return reply(res,404,{error:'Client Request not found or access denied.'});
     if(['COMPLETED','CANCELLED'].includes(request.status))return reply(res,409,{error:'Reopen this request before sending a notification.'});
 
-    // Only client accounts with permission to open Client Requests may receive
-    // the email. The sender cannot supply or override a recipient's address.
-    const {data:profiles,error:profilesError}=await admin.from('profiles').select('id')
-      .eq('client_id',request.client_id).eq('role','client').eq('access_level',CLIENT_ACCESS_OPERATIONS).limit(20);
-    if(profilesError)return reply(res,503,{error:'Could not retrieve assigned client accounts.'});
-    if(!profiles?.length)return reply(res,409,{error:'No registered client account with Client Requests access is linked to this business. Ask the CFO to review Client Access.'});
-    const addresses=[];
-    for(const p of profiles){
-      const {data,error}=await admin.auth.admin.getUserById(p.id);
-      if(!error&&data?.user?.email&&data?.user?.email_confirmed_at)addresses.push(data.user.email.trim().toLowerCase());
-    }
-    const distinct=[...new Set(addresses)].slice(0,20);
-    if(!distinct.length)return reply(res,409,{error:'No verified client email address is available for this business.'});
-    let accepted=0;
-    for(const to of distinct){
-      try{
-        const mail=await fetcher('https://api.resend.com/emails',{
-          method:'POST',headers:{Authorization:'Bearer '+resendKey,'Content-Type':'application/json'},
-          body:JSON.stringify({from:env.RESEND_FROM||'onboarding@resend.dev',to:[to],
-            reply_to:'admin@twelvestrategies.com',
-            subject:'TBS — New request in your client portal',
-            text:'Twelve Business Strategies has a new document or information request for your business. Sign in to your private portal to review and respond: https://tbs-accounting.vercel.app/\n\nThis email contains no sensitive financial information.'})
-        });
-        if(mail.ok)accepted++;
-      }catch{/* Continue to other verified recipients; report partial acceptance. */}
-    }
-    if(!accepted)return reply(res,502,{error:'The email provider did not accept the notification. Request remains saved.'});
-    return reply(res,200,{success:true,accepted,attempted:distinct.length});
+    const contact=await resolveRequestContact(admin,request.client_id);
+    if(contact.status!=='found')return reply(res,409,{error:recipientFailure[contact.status]||'No client contact email available.'});
+    const mail=await fetcher('https://api.resend.com/emails',{
+      method:'POST',headers:{Authorization:'Bearer '+resendKey,'Content-Type':'application/json'},
+      body:JSON.stringify({from:env.RESEND_FROM||'onboarding@resend.dev',to:[contact.email],
+        reply_to:'admin@twelvestrategies.com',...clientRequestEmail(request)})
+    });
+    if(!mail.ok)return reply(res,502,{error:'The email provider did not accept the notification. Request remains saved.'});
+    return reply(res,200,{success:true,accepted:1,attempted:1,recipient:contact.email});
+
   }catch(e){return reply(res,503,{error:'Notification service temporarily unavailable.'});}
  };
 }
