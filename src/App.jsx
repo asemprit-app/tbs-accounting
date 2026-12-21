@@ -29,6 +29,7 @@ import {previousComparablePeriod} from './tbsExecutiveReportRules.js';
 import TBSMonthlyCloseOverview from './TBSMonthlyCloseOverview.jsx';
 import TBSClientRequests from './TBSClientRequests';
 import TBSClientPortal from './TBSClientPortal.jsx';
+import { CLIENT_ACCESS_PORTAL, CLIENT_ACCESS_OPERATIONS, isPortalOnlyProfile, portalOnlyNavItems } from './tbsClientAccess.js';
 import TBSCheckTemplatesAdmin from './TBSCheckTemplatesAdmin';
 import TBSStaffInvite from './TBSStaffInvite.jsx';
 import {TBSOperationalKPIs,TBSOperationalKPIReport} from './TBSOperationalKPIs.jsx';
@@ -976,11 +977,12 @@ export default function App() {
       onLogout={handleLogout}
       userEmail={session.user.email}
       accessRole={profile.role}
+      portalOnly={isPortalOnlyProfile(profile)}
     />
   );
 }
 
-function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole }) {
+function Workspace({ clientId, isStaff, isSupervisor, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, accessRole, portalOnly = false }) {
   const portalLimited = accessRole !== 'staff';
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -1063,6 +1065,13 @@ async function fetchAllRows(table, clientId, orderCol) {
 
   useEffect(() => {
     (async () => {
+      if (portalOnly) {
+        const { data: cl, error: clErr } = await supabase.from('clients').select('name').eq('id', clientId).single();
+        if (clErr) setLoadError(clErr.message);
+        else setBusinessName(cl?.name || 'Business');
+        setLoaded(true);
+        return;
+      }
       if (portalLimited) {
         const portalResults = await Promise.all([
           supabase.from('clients').select('name, sending_email, logo_data_uri, reply_to_email, invoice_language, business_phone, invoice_prefix, invoice_number_padding').eq('id', clientId).single(),
@@ -1615,10 +1624,10 @@ async function fetchAllRows(table, clientId, orderCol) {
 
   return (
     <div style={{ display: 'flex', minHeight: '640px', fontFamily: 'system-ui, sans-serif', background: '#F4F6F8', color: '#1F2933' }}>
-      <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} portalLimited={portalLimited} clients={clients}
+      <Sidebar tab={tab} setTab={navigateTab} reviewCount={summary.review} isStaff={isStaff} isSupervisor={isSupervisor} portalLimited={portalLimited} portalOnly={portalOnly} clients={clients}
         selectedClientId={selectedClientId} onSwitchClient={switchClientGuarded} onAddClient={onAddClient} onEditClient={onEditClient} onDeleteClient={onDeleteClient} addClientBusy={addClientBusy} onLogout={logoutGuarded} userEmail={userEmail} businessName={businessName} />
       <div style={{ flex: 1, padding: '24px 28px', overflow: 'auto' }}>
-        {portalLimited && (
+        {portalLimited && !portalOnly && (
           <div style={{ background: '#EAF3DE', color: '#27500A', padding: '9px 12px', borderRadius: 8, marginBottom: 14, fontSize: 13 }}>
             Client access: Mi negocio, Payroll, Services and Client Requests. Checks can be printed from saved Payroll or Service entries, keeping them in the corresponding register.
           </div>
@@ -1730,7 +1739,7 @@ async function fetchAllRows(table, clientId, orderCol) {
   );
 }
 
-function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimited, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
+function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimited, portalOnly = false, clients, selectedClientId, onSwitchClient, onAddClient, onEditClient, onDeleteClient, addClientBusy, onLogout, userEmail, businessName }) {
   const [addingClient, setAddingClient] = useState(false);
   const [newClientName, setNewClientName] = useState('');
   const [editingClient, setEditingClient] = useState(false);
@@ -1745,6 +1754,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
   const [accessPassword, setAccessPassword] = useState('');
   const [accessBusy, setAccessBusy] = useState(false);
   const [accessMsg, setAccessMsg] = useState('');
+  const [accessLevel, setAccessLevel] = useState(CLIENT_ACCESS_PORTAL);
 
   async function createClientAccess() {
     if (!accessEmail.trim() || !accessPassword) {
@@ -1764,7 +1774,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
       const res = await fetch('/api/create-client-user', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-        body: JSON.stringify({ email: accessEmail.trim(), password: accessPassword, clientId: selectedClientId }),
+        body: JSON.stringify({ email: accessEmail.trim(), password: accessPassword, clientId: selectedClientId, accessLevel }),
       });
 
       const rawResponse = await res.text();
@@ -1857,7 +1867,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
     { id: 'client-requests', label: 'Client Requests', icon: FileText },
     { id: 'client-portal', label: isStaff ? 'Portal del cliente' : 'Mi negocio', icon: LayoutDashboard },
   ];
-  const items = portalLimited ? allItems.filter(it => it.id === 'client-portal' || it.id === 'payroll' || it.id === 'services' || it.id === 'client-requests') : allItems;
+  const items = portalOnly ? portalOnlyNavItems(allItems) : portalLimited ? allItems.filter(it => it.id === 'client-portal' || it.id === 'payroll' || it.id === 'services' || it.id === 'client-requests') : allItems;
   return (
     <div style={{ width: 210, background: '#17365D', color: '#fff', padding: '20px 12px', flexShrink: 0, display: 'flex', flexDirection: 'column' }}>
       <div style={{ fontWeight: 700, fontSize: 16, padding: '0 10px 12px' }}>{businessName || 'Accounting'}</div>
@@ -1883,7 +1893,7 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
           {!addingClient && !editingClient && (
             <div style={{ margin: '-8px 10px 16px' }}>
               <button onClick={() => { setShowClientAccess(v => !v); setAccessMsg(''); }} style={{ width: '100%', background: 'rgba(255,255,255,0.12)', color: '#fff', border: '1px solid rgba(255,255,255,0.25)', borderRadius: 6, padding: '6px 8px', cursor: 'pointer', fontSize: 11 }}>
-                Client Access — Payroll & Services
+                Client Access
               </button>
             </div>
           )}
@@ -1892,11 +1902,17 @@ function Sidebar({ tab, setTab, reviewCount, isStaff, isSupervisor, portalLimite
               <div style={{ fontSize: 11, fontWeight: 700 }}>Access for {clients.find(c => c.id === selectedClientId)?.name || 'selected client'}</div>
               <input type="email" placeholder="Client email" value={accessEmail} onChange={e => setAccessEmail(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
               <input type="password" placeholder="Temporary password (8+ chars)" value={accessPassword} onChange={e => setAccessPassword(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }} />
+              <select aria-label="Client access type" value={accessLevel} onChange={e => setAccessLevel(e.target.value)} style={{ fontSize: 12, borderRadius: 5, border: 'none', padding: '6px 7px' }}>
+                <option value={CLIENT_ACCESS_PORTAL}>Solo Mi negocio (dashboard)</option>
+                <option value={CLIENT_ACCESS_OPERATIONS}>Mi negocio + Payroll & Services</option>
+              </select>
               <button onClick={createClientAccess} disabled={accessBusy} style={{ background: '#0F6E56', color: '#fff', border: 'none', borderRadius: 5, padding: '6px 8px', cursor: accessBusy ? 'default' : 'pointer', fontSize: 11 }}>
                 {accessBusy ? 'Saving…' : 'Create / Update Access'}
               </button>
               {accessMsg && <div style={{ fontSize: 10.5, lineHeight: 1.3, color: accessMsg.toLowerCase().includes('success') ? '#DFF7E8' : '#FFE3E3' }}>{accessMsg}</div>}
-              <div style={{ fontSize: 10, opacity: 0.78 }}>The client signs in with this email and password and only sees Payroll and Services.</div>
+              <div style={{ fontSize: 10, opacity: 0.78 }}>{accessLevel === CLIENT_ACCESS_PORTAL
+                ? 'The client signs in with this email and password and only sees Mi negocio: results from approved Monthly Closes.'
+                : 'The client signs in with this email and password and sees Mi negocio, Payroll, Services and Client Requests.'}</div>
             </div>
           )}
 

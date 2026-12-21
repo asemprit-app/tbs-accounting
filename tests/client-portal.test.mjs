@@ -59,3 +59,33 @@ test('Benchmark RPC only returns aggregates for 5+ peers with monthly reports',(
  assert.match(sql,/tbs_current_client_id\(\)/);
  assert.match(sql,/revoke all on function public\.tbs_portal_benchmarks\(uuid, date\) from public, anon/);
 });
+
+import {isPortalOnlyProfile,portalOnlyNavItems,approvedPortalRows,normalizeClientAccessLevel} from '../src/tbsClientAccess.js';
+
+test('Portal-only clients see only Mi negocio',()=>{
+ assert.equal(isPortalOnlyProfile({role:'client',access_level:'portal'}),true);
+ assert.equal(isPortalOnlyProfile({role:'client',access_level:'admin'}),false);
+ assert.equal(isPortalOnlyProfile({role:'staff',access_level:'portal'}),false);
+ assert.deepEqual(portalOnlyNavItems([{id:'payroll'},{id:'client-portal'},{id:'services'}]).map(i=>i.id),['client-portal']);
+ assert.equal(normalizeClientAccessLevel('admin'),'admin');
+ assert.equal(normalizeClientAccessLevel(undefined),'portal');
+});
+
+test('Months before September 2026 count as approved without a close record',()=>{
+ assert.deepEqual(approvedPortalRows([{period_start:'2026-08-01',data_complete:true},{period_start:'2026-09-01',data_complete:true}],[]).map(r=>r.period_start),['2026-08-01']);
+});
+
+test('Staff preview shows only complete months with an approved Monthly Close',()=>{
+ const rows=[{period_start:'2026-10-01',data_complete:true},{period_start:'2026-11-01',data_complete:true},{period_start:'2026-09-01',data_complete:false}];
+ const closes=[{period_start:'2026-10-01',status:'CLOSED'},{period_start:'2026-11-01',status:'IN_PROGRESS'},{period_start:'2026-09-01',status:'CLOSED'}];
+ assert.deepEqual(approvedPortalRows(rows,closes).map(r=>r.period_start),['2026-10-01']);
+});
+
+test('Portal-only access is enforced in the database, not just hidden in the UI',()=>{
+ const sql=readFileSync(new URL('../supabase/migrations/20261221043000_client_portal_only_access.sql',import.meta.url),'utf8');
+ assert.match(sql,/as restrictive for all to authenticated/);
+ assert.match(sql,/mc\.status = 'CLOSED'/);
+ assert.match(sql,/period_start < date '2026-09-01'/);
+ const api=readFileSync(new URL('../api/create-client-user.js',import.meta.url),'utf8');
+ assert.match(api,/access_level: accessLevel/);
+});

@@ -116,6 +116,8 @@ export default async function handler(req, res) {
     }
 
     const { email, password, clientId } = body;
+    // 'portal' = Mi negocio only (default); 'admin' = Mi negocio + Payroll & Services.
+    const accessLevel = body.accessLevel === 'admin' ? 'admin' : 'portal';
     if (!email || !password || !clientId) {
       return json(res, 400, { error: 'Email, password and clientId are required.', stage: 'request-body' });
     }
@@ -272,6 +274,7 @@ export default async function handler(req, res) {
       id: targetUser.id,
       role: 'client',
       client_id: clientId,
+      access_level: accessLevel,
     }, { onConflict: 'id' });
 
     if (profileError) {
@@ -311,6 +314,7 @@ export default async function handler(req, res) {
       email: normalizedEmail,
       clientId,
       clientName: targetClient.name,
+      accessLevel,
     });
   } catch (err) {
     return json(res, 500, {
