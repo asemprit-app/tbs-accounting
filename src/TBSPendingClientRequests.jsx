@@ -75,9 +75,9 @@ export default function TBSPendingClientRequests({clients=[]}){
     <button type="button" style={button} onClick={()=>{setClientId('');setDeadline('');setSearch('');}} disabled={!clientId&&!deadline&&!search}>Limpiar filtros</button>
    </div>
    <div style={{fontSize:13,fontWeight:650,color:'#17365D',marginBottom:10}}>{ready?visible.length+' de '+rows.length+' solicitudes':'Solicitudes pendientes'} <span style={{fontWeight:400,color:'#64748B'}}>· Prioridad por vencimiento</span></div>
-   <div className="tbs-table-scroll" tabIndex={0} style={{overflowX:'auto',maxHeight:'65vh'}}>
+   <div className="tbs-table-scroll" tabIndex={0}>
     <table style={{width:'100%',minWidth:1050,borderCollapse:'collapse',fontSize:12,textAlign:'left'}}>
-     <thead><tr>{['Cliente','Solicitud / detalles','Solicitada por / responsable','Fecha solicitud','Fecha límite','Estado / plazo','Días de atraso','Acción'].map(title=><th key={title} scope="col" style={{...td,position:'sticky',top:0,background:'#F1F5F9',color:'#17365D',zIndex:1}}>{title}</th>)}</tr></thead>
+     <thead><tr>{['Cliente','Solicitud / detalles','Solicitada por / responsable','Fecha solicitud','Fecha límite','Estado / plazo','Días de atraso','Acción'].map(title=><th key={title} scope="col" style={{...td,background:'#F1F5F9',color:'#17365D'}}>{title}</th>)}</tr></thead>
      <tbody>{ready&&visible.map(r=><tr key={r.id}>
       <td style={{...td,fontWeight:650,minWidth:140}}>{r.clientName}</td>
       <td style={{...td,minWidth:200,maxWidth:340}}><strong>{r.title}</strong>{r.details&&<div style={{whiteSpace:'pre-wrap',color:'#64748B',marginTop:4,maxHeight:100,overflow:'auto'}}>{r.details}</div>}</td>
