@@ -123,7 +123,20 @@ export function createClientRequestHandler({createSupabaseClient=createClient,fe
         reply_to:'admin@twelvestrategies.com',...clientRequestEmail(request)})
     });
     if(!mail.ok)return reply(res,502,{error:'The email provider did not accept the notification. Request remains saved.'});
-    return reply(res,200,{success:true,accepted:1,attempted:1,recipient:contact.email});
+    // Record only provider-accepted sends. A failed audit must not be mistaken for
+    // a failed email, since that could prompt staff to send a duplicate.
+    let auditRecorded=false,acceptedAt=null,providerMessageId=null;
+    try{
+      const receipt=typeof mail.json==='function'?await mail.json():null;
+      if(typeof receipt?.id==='string')providerMessageId=receipt.id.slice(0,200);
+    }catch{/* Provider already accepted; a response parsing failure is not rejection. */}
+    try{
+      const {data:logged,error:logError}=await admin.from('tbs_client_request_email_events').insert({
+        request_id:request.id,sent_by:caller.user.id,provider_message_id:providerMessageId
+      }).select('accepted_at').single();
+      if(!logError&&logged?.accepted_at){auditRecorded=true;acceptedAt=logged.accepted_at;}
+    }catch{/* Report accepted mail accurately, even if evidence storage is unavailable. */}
+    return reply(res,200,{success:true,accepted:1,attempted:1,recipient:contact.email,auditRecorded,acceptedAt});
 
   }catch(e){return reply(res,503,{error:'Notification service temporarily unavailable.'});}
  };

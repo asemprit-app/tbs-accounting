@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {supabase} from './supabaseClient';
+import {formatRequestTimestamp,fetchRequestEmailHistory} from './tbsRequestEmailHistory.js';
 
 const panel={background:'#fff',border:'1px solid #dde3eb',borderRadius:9,padding:18,marginBottom:15};
 const btn={background:'#17365D',color:'#fff',border:0,borderRadius:6,padding:'9px 13px',cursor:'pointer'};
@@ -11,6 +12,7 @@ export default function TBSClientRequests({clientId,isStaff=false,requestId=null
  const [requests,setRequests]=useState([]),[selected,setSelected]=useState(null),[messages,setMessages]=useState([]);
  const [title,setTitle]=useState(''),[details,setDetails]=useState(''),[dueDate,setDueDate]=useState(''),[reply,setReply]=useState('');
  const [files,setFiles]=useState([]),[fileToUpload,setFileToUpload]=useState(null);
+ const [emailHistory,setEmailHistory]=useState({}),[historyLoading,setHistoryLoading]=useState(true),[historyError,setHistoryError]=useState('');
  const [statusFilter,setStatusFilter]=useState('ALL'),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[notice,setNotice]=useState('');
  async function load(){
   if(!clientId)return;
@@ -29,6 +31,12 @@ export default function TBSClientRequests({clientId,isStaff=false,requestId=null
   setLoading(false);
  }
  useEffect(()=>{setSelected(null);setMessages([]);setError('');load()},[clientId,requestId,detailOnly]);
+ useEffect(()=>{
+  let active=true;setHistoryLoading(true);setHistoryError('');setEmailHistory({});
+  fetchRequestEmailHistory(supabase,requests.map(r=>r.id)).then(history=>{if(active)setEmailHistory(history);})
+   .catch(e=>{if(active)setHistoryError(e?.message||String(e));}).finally(()=>{if(active)setHistoryLoading(false);});
+  return()=>{active=false;};
+ },[requests,clientId]);
  async function requestEmailApi(body){
   const {data:auth,error:authError}=await supabase.auth.getSession();
   if(authError||!auth?.session?.access_token)throw Error('Staff session expired. Please sign in again.');
@@ -53,7 +61,7 @@ export default function TBSClientRequests({clientId,isStaff=false,requestId=null
  }
  async function notifyRequest(requestId){
   const result=await requestEmailApi({requestId});
-  return 'Notification email accepted for delivery to '+result.recipient+'.';
+  return 'Notification email accepted for delivery to '+result.recipient+'. '+(result.auditRecorded?'Recorded at '+formatRequestTimestamp(result.acceptedAt)+'.':'Warning: email history could not be saved. Do not resend solely because evidence is missing.');
  }
  async function resendNotification(){
   if(!isStaff||!selected||closed(selected.status)||busy)return;
@@ -124,7 +132,8 @@ export default function TBSClientRequests({clientId,isStaff=false,requestId=null
   {!detailOnly&&<><h2>{isStaff?'TBS Client Requests':'Document & Information Requests'}</h2>
   <p style={{color:'#64748b',fontSize:13}}>Requests, messages and private documents are stored in TBS. When staff creates a request, the requested information and due date are emailed to the client's registered contact, even without a TBS Engine account. Actual delivery depends on the email provider.</p></>}
   {error&&<div role="alert" style={{...panel,color:'#b91c1c'}}>{error}</div>}
-  {notice&&<p role="status" style={{color:/not accepted|partially accepted/.test(notice)?'#92400e':'#166534'}}>{notice}</p>}
+  {historyError&&<p role="alert" style={{color:'#92400e',fontSize:13}}>Email history could not be loaded: {historyError}</p>}
+  {notice&&<p role="status" style={{color:/not accepted|partially accepted|history could not be saved/.test(notice)?'#92400e':'#166534'}}>{notice}</p>}
   {isStaff&&!detailOnly&&<div style={panel}><h3>New client request</h3>
    <div style={{fontSize:13,marginBottom:12,padding:10,borderRadius:6,background:recipient.email?'#F0F6FB':'#FFF8E8',color:recipient.email?'#17365D':'#854D0E'}}>
     {recipient.loading?'Checking registered contact…':recipient.email?<><strong>Email recipient:</strong> {recipient.email} <span style={{color:'#64748B'}}>· {recipient.source}</span></>:recipient.message||'No client contact email is registered.'}
@@ -145,12 +154,19 @@ export default function TBSClientRequests({clientId,isStaff=false,requestId=null
   </div>
   {loading?<p>Loading...</p>:!visible.length?<p>No requests found.</p>:visible.map(r=><button key={r.id} onClick={()=>setSelected(r)} style={{display:'block',width:'100%',textAlign:'left',padding:'12px 8px',border:'none',borderBottom:'1px solid #e2e8f0',background:selected?.id===r.id?'#eff6ff':'#fff',cursor:'pointer'}}>
    <strong>{r.title}</strong><div style={{fontSize:12,color:'#64748b'}}>{r.status} · Due: {r.due_date||'Not set'}</div>
+   <div style={{fontSize:12,color:'#475569',marginTop:5}}>Created: {formatRequestTimestamp(r.created_at)} · Last email accepted: {historyLoading?'Loading…':historyError?'Unavailable':emailHistory[r.id]?.length?formatRequestTimestamp(emailHistory[r.id][0].accepted_at):'Not recorded'}</div>
   </button>)}
   </div>}
   {detailOnly&&loading&&!selected&&<p>Loading request…</p>}
   {selected&&<div style={panel}>
    <h3>{selected.title}</h3><p style={{whiteSpace:'pre-wrap'}}>{selected.details||'No additional instructions.'}</p>
    <p style={{fontSize:13,color:'#64748b'}}>Status: <strong>{selected.status}</strong> · Due: {selected.due_date||'Not set'}</p>
+   <div style={{background:'#F0F6FB',border:'1px solid #DCE6EF',borderRadius:6,padding:12,marginBottom:14,fontSize:13,color:'#17365D'}}>
+    <strong>Request created:</strong> {formatRequestTimestamp(selected.created_at)}
+    <div style={{marginTop:8}}><strong>Email sent history (provider accepted):</strong></div>
+    {historyLoading?<p>Loading email history…</p>:historyError?<p>History temporarily unavailable.</p>:!emailHistory[selected.id]?.length?<p>No recorded email acceptance. Earlier requests may have been emailed before tracking was enabled.</p>:<ul style={{margin:'6px 0',paddingLeft:21}}>{emailHistory[selected.id].map(event=><li key={event.id}>{formatRequestTimestamp(event.accepted_at)}</li>)}</ul>}
+    <small>Acceptance by the email provider is not confirmation of inbox delivery.</small>
+   </div>
    {isStaff&&<div style={{display:'flex',gap:8,marginBottom:15,flexWrap:'wrap'}}>
     {!closed(selected.status)&&<button disabled={busy} style={{...btn,background:'#35628C'}} onClick={resendNotification}>Resend email notification</button>}
     {!closed(selected.status)&&<button disabled={busy} style={btn} onClick={()=>changeStatus('COMPLETED')}>Mark completed</button>}
@@ -167,7 +183,7 @@ export default function TBSClientRequests({clientId,isStaff=false,requestId=null
    </div>}
    <h4>Conversation</h4>
    {!messages.length&&<p style={{fontSize:13,color:'#64748b'}}>No messages yet.</p>}
-   {messages.map(m=><div key={m.id} style={{padding:'10px 0',borderBottom:'1px solid #eee'}}><small style={{color:'#64748b'}}>{m.author_id} · {new Date(m.created_at).toLocaleString()}</small><div style={{whiteSpace:'pre-wrap'}}>{m.body}</div></div>)}
+   {messages.map(m=><div key={m.id} style={{padding:'10px 0',borderBottom:'1px solid #eee'}}><small style={{color:'#64748b'}}>{m.author_id} · {formatRequestTimestamp(m.created_at)}</small><div style={{whiteSpace:'pre-wrap'}}>{m.body}</div></div>)}
    {!closed(selected.status)?<div style={{marginTop:14}}><textarea rows={3} style={{...input,width:'100%'}} placeholder="Write a message" value={reply} onChange={e=>setReply(e.target.value)}/><p><button style={btn} disabled={busy||!reply.trim()} onClick={sendMessage}>Send message</button></p></div>:<p style={{fontSize:13,color:'#64748b'}}>This request is closed. Reopen it to continue the conversation.</p>}
   </div>}
  </section>;
