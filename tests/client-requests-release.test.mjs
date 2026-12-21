@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {clientAccessTabs} from '../src/tbsClientAccess.js';
 const app=readFileSync(new URL('../src/App.jsx',import.meta.url),'utf8');
 const control=readFileSync(new URL('../src/TBSControlCenter.jsx',import.meta.url),'utf8');
 const request=readFileSync(new URL('../src/TBSClientRequests.jsx',import.meta.url),'utf8');
@@ -10,9 +11,11 @@ test('regular module names do not say internal pilot',()=>{
  assert.match(control,/Monthly Close/);
  assert.match(control,/TBS Review Queue/);
 });
-test('staff and clients have Client Requests access but score stays unpublished',()=>{
+test('staff and payroll/services clients have Client Requests access but score stays unpublished',()=>{
  assert.match(app,/tab === 'client-requests' && <TBSClientRequests/);
- assert.match(app,/portalLimited \? allItems.filter\(it => .*'client-requests'/);
+ assert.match(app,/clientAccessNavItems\(allItems,clientAccessLevel\)/);
+ assert.ok(clientAccessTabs('admin').includes('client-requests'));
+ for(const level of ['portal','invoicing','loyalty'])assert.ok(!clientAccessTabs(level).includes('client-requests'));
  assert.doesNotMatch(app,/TBSClientHealthScore/);
 });
 test('client notifications require verified staff and never trust browser recipient',()=>{
